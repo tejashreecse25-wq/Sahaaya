@@ -211,8 +211,8 @@ def _generate_sarvam_tts(text: str, language_code: str) -> str:
             json={
                 "inputs": [text],
                 "target_language_code": language_code,
-                "speaker": "meera",
-                "model": "bulbul:v2",
+                "speaker": "priya",
+                "model": "bulbul:v3",
             },
             timeout=(10, 60),
         )
@@ -366,7 +366,7 @@ def _transcribe_audio(
         response = requests.post(
             SARVAM_STT_URL,
             headers={"api-subscription-key": api_key},
-            data={"model": "saaras:v2", "language_code": "unknown"},
+            data={"model": "saaras:v3", "language_code": "unknown"},
             files={"file": (f"patient-request{extension}", audio, safe_content_type)},
             timeout=(10, 90),
         )
