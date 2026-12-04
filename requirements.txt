@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-dotenv
+requests
+twilio
+google-genai
+google-generativeai
+python-multipart

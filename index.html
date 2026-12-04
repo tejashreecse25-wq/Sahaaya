@@ -1,0 +1,2088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f8faf9">
+  <title>Sahaaya — Voice-First Hospital Workspace</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ["Inter", "sans-serif"] },
+          colors: { sahaaya: { 50: "#ecfdf5", 100: "#d1fae5", 600: "#059669", 700: "#047857" } }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: "Inter", sans-serif; background: #f8faf9; }
+    .wave-bar { width: 3px; border-radius: 999px; background: #10b981; transform-origin: center; }
+    .playing .wave-bar { animation: wave .65s ease-in-out infinite alternate; }
+    .playing .wave-bar:nth-child(3n) { animation-delay: .18s; }
+    .playing .wave-bar:nth-child(3n + 1) { animation-delay: .34s; }
+    @keyframes wave { to { transform: scaleY(.35); opacity: .55; } }
+    .toast-in { animation: toast-in .22s ease-out both; }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="min-h-screen text-slate-800 antialiased">
+  <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <div class="flex h-[76px] items-center justify-between gap-4 px-5 sm:px-8">
+      <a href="#" class="flex min-w-0 items-center gap-3" aria-label="Sahaaya home">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm">
+          <svg viewBox="0 0 24 24" fill="none" class="h-6 w-6" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M19.2 5.2c-2.6-2.6-6.8-2.6-9.4 0L5.2 9.8c-2.6 2.6-2.6 6.8 0 9.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".7"/></svg>
+        </span>
+        <span class="min-w-0">
+          <span class="block truncate text-lg font-bold tracking-tight text-slate-900">Sahaaya</span>
+          <span class="hidden text-xs font-medium text-slate-500 sm:block">Voice-First Hospital Workspace</span>
+        </span>
+      </a>
+      <div class="flex items-center gap-3">
+        <div class="hidden items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 sm:flex">
+          <span class="relative flex h-2 w-2"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60"></span><span class="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span></span>
+          Voice Line Active: +91 80-XXXX-XXXX
+        </div>
+        <button id="simulate-call" type="button" aria-label="Simulate Incoming Call" class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-100 sm:px-4 sm:text-sm">
+          <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4" aria-hidden="true"><path d="M5 4.5c0-.8.7-1.5 1.5-1.5h2.1c.7 0 1.3.5 1.5 1.2l.7 2.8c.2.7-.1 1.4-.7 1.8L8.7 10a14.6 14.6 0 0 0 5.3 5.3l1.2-1.4c.4-.6 1.1-.9 1.8-.7l2.8.7c.7.2 1.2.8 1.2 1.5v2.1c0 .8-.7 1.5-1.5 1.5h-1C10.5 19 5 13.5 5 6V4.5Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="hidden sm:inline">Simulate Incoming Call</span><span class="sm:hidden">Simulate Call</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="mx-auto flex max-w-[1600px]">
+    <aside class="sticky top-[76px] hidden h-[calc(100vh-76px)] w-[250px] shrink-0 flex-col border-r border-slate-200 bg-white px-4 py-6 lg:flex">
+      <div>
+        <p class="mb-3 px-3 text-[10px] font-bold uppercase tracking-[.16em] text-slate-400">Workspace</p>
+        <nav id="sidebar-nav" class="space-y-1" aria-label="Call categories">
+          <button data-category="all" class="nav-item active flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold transition">
+            <span class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><path d="M4 5h16v11H8l-4 3V5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>All Voice Calls</span><span data-count="all" class="count-badge rounded-full px-2 py-0.5 text-[11px]">4</span>
+          </button>
+          <button data-category="appointment" class="nav-item flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+            <span class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 3v4m8-4v4M4 9h16m-11 4h3m-3 3h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>Auto-Booked Appointments</span><span data-count="appointment" class="count-badge rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">2</span>
+          </button>
+          <button data-category="slotFull" class="nav-item flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+            <span class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><path d="M12 3 2.8 19h18.4L12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 9v4m0 3h.01" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>Slot-Full / Waitlist</span><span data-count="slotFull" class="count-badge rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">2</span>
+          </button>
+          <button data-category="refill" class="nav-item flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+            <span class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><path d="m8 4 12 12a3.5 3.5 0 0 1-5 5L3 9a3.5 3.5 0 0 1 5-5Z" stroke="currentColor" stroke-width="1.7"/><path d="m7 13 6-6" stroke="currentColor" stroke-width="1.7"/></svg>Medicine Refills</span><span data-count="refill" class="count-badge rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">1</span>
+          </button>
+          <button data-category="urgent" class="nav-item flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+            <span class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><path d="M12 3 2.8 19h18.4L12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 9v4m0 3h.01" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>Urgent Nurse Alerts</span><span data-count="urgent" class="count-badge rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700">1</span>
+          </button>
+          <button data-view="reminders" class="view-nav-item flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+            <span class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 3v4m8-4v4M4 10h16m-11 4h6m-6 3h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>Outbound Reminders</span>
+            <span id="reminder-count-badge" class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">0</span>
+          </button>
+          <button data-view="schedules" class="view-nav-item flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+            <span class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M7.5 3v4m9-4v4m-13 3h17M8 14h3m-3 3h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="17.5" cy="16.5" r="2.5" fill="white" stroke="currentColor" stroke-width="1.5"/><path d="M17.5 15v1.5l1 0.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>Doctor Schedules</span><span class="doctor-count-badge rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">3 Doctors</span>
+          </button>
+          <button data-view="interpreter" class="view-nav-item flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">
+            <span class="flex items-center gap-3"><svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><rect x="8" y="3" width="8" height="13" rx="4" stroke="currentColor" stroke-width="1.7"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-4 0h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>Live Clinic Interpreter</span><span class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">Live</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="mt-auto rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
+        <div class="mb-3 flex items-center gap-2">
+          <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-emerald-700">
+            <svg viewBox="0 0 24 24" fill="none" class="h-[18px] w-[18px]" aria-hidden="true"><path d="M12 21s7-4.4 7-11a4 4 0 0 0-7-2.6A4 4 0 0 0 5 10c0 6.6 7 11 7 11Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 12h6m-3-3v6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </span>
+          <span class="text-sm font-bold text-emerald-950">Made for every voice</span>
+        </div>
+        <p class="mb-3 text-xs leading-5 text-emerald-900/80">Voice AI completes bookings and refills during the call—no app, receptionist, or approval needed.</p>
+        <p class="mb-2 text-[10px] font-bold uppercase tracking-[.12em] text-emerald-800">Active regional languages</p>
+        <div class="flex flex-wrap gap-1.5">
+          <span class="rounded-md bg-white/80 px-2 py-1 text-[10px] font-semibold text-emerald-800">ಕನ್ನಡ Kannada</span>
+          <span class="rounded-md bg-white/80 px-2 py-1 text-[10px] font-semibold text-emerald-800">हिन्दी Hindi</span>
+          <span class="rounded-md bg-white/80 px-2 py-1 text-[10px] font-semibold text-emerald-800">தமிழ் Tamil</span>
+          <span class="rounded-md bg-white/80 px-2 py-1 text-[10px] font-semibold text-emerald-800">తెలుగు Telugu</span>
+          <span class="rounded-md bg-white/80 px-2 py-1 text-[10px] font-semibold text-emerald-800">मराठी Marathi</span>
+          <span class="rounded-md bg-white/80 px-2 py-1 text-[10px] font-semibold text-emerald-800">বাংলা Bengali</span>
+          <span class="rounded-md bg-white/80 px-2 py-1 text-[10px] font-semibold text-emerald-800">ગુજરાતી Gujarati</span>
+        </div>
+        <div class="mt-4 flex items-center gap-2 border-t border-emerald-200/70 pt-3 text-[11px] font-semibold text-emerald-800">
+          <svg viewBox="0 0 20 20" fill="none" class="h-4 w-4" aria-hidden="true"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Zero-App Phone Interface
+        </div>
+      </div>
+    </aside>
+
+    <main class="min-w-0 flex-1 px-4 py-7 sm:px-7 lg:px-9 lg:py-9">
+      <div class="mx-auto max-w-[1280px]">
+        <nav id="mobile-category-nav" class="mb-6 flex gap-2 overflow-x-auto pb-1 lg:hidden" aria-label="Call categories">
+          <button data-category="all" class="nav-item flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">All Calls <span data-count="all" class="count-badge rounded-full bg-slate-100 px-2 py-0.5 text-[10px]">4</span></button>
+          <button data-category="appointment" class="nav-item flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Auto-Booked <span data-count="appointment" class="count-badge rounded-full bg-slate-100 px-2 py-0.5 text-[10px]">2</span></button>
+          <button data-category="slotFull" class="nav-item flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Slot-Full / Waitlist <span data-count="slotFull" class="count-badge rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-800">2</span></button>
+          <button data-category="refill" class="nav-item flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Refills <span data-count="refill" class="count-badge rounded-full bg-slate-100 px-2 py-0.5 text-[10px]">1</span></button>
+          <button data-category="urgent" class="nav-item flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Urgent <span data-count="urgent" class="count-badge rounded-full bg-red-100 px-2 py-0.5 text-[10px] text-red-700">1</span></button>
+          <button data-view="reminders" class="view-nav-item flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Outbound Reminders</button>
+          <button data-view="schedules" class="view-nav-item flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Doctor Schedules <span class="doctor-count-badge rounded-full bg-slate-100 px-2 py-0.5 text-[10px]">3 Doctors</span></button>
+          <button data-view="interpreter" class="view-nav-item flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600">Live Interpreter</button>
+        </nav>
+        <div id="call-feed-view">
+        <div class="mb-7">
+          <div class="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.18em] text-emerald-700 sm:text-[11px]">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>Voice-to-Action Hospital Feed
+          </div>
+          <div class="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+            <div>
+              <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-[30px]">Every call completed autonomously.</h1>
+              <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Patients speak naturally in their language. Voice AI checks live schedules, books or finds alternatives, dispatches refills, and automatically notifies each registered guardian—no human approval required.</p>
+            </div>
+            <div class="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500 md:flex">
+              <span class="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 text-emerald-700"><svg viewBox="0 0 20 20" fill="none" class="h-3.5 w-3.5" aria-hidden="true"><path d="M10 3v14m-7-7h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+              Zero human handoffs · Automatic guardian updates
+            </div>
+          </div>
+        </div>
+
+        <section class="mb-6 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4" aria-label="Search and filter calls">
+          <label class="relative block">
+            <svg viewBox="0 0 24 24" fill="none" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input id="search-input" type="search" placeholder="Search patient phone, symptom, or doctor..." class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50">
+          </label>
+          <div class="mt-3 flex flex-wrap items-center gap-2" id="language-filters" aria-label="Filter by language">
+            <button type="button" data-language="all" class="language-pill selected rounded-full border px-3.5 py-2 text-xs font-semibold transition">All Languages</button>
+            <button type="button" data-language="Kannada" class="language-pill rounded-full border px-3.5 py-2 text-xs font-semibold transition">ಕನ್ನಡ <span class="ml-1">Kannada</span></button>
+            <button type="button" data-language="Hindi" class="language-pill rounded-full border px-3.5 py-2 text-xs font-semibold transition">हिन्दी <span class="ml-1">Hindi</span></button>
+            <button type="button" data-language="Tamil" class="language-pill rounded-full border px-3.5 py-2 text-xs font-semibold transition">தமிழ் <span class="ml-1">Tamil</span></button>
+            <button type="button" data-language="Telugu" class="language-pill rounded-full border px-3.5 py-2 text-xs font-semibold transition">తెలుగు <span class="ml-1">Telugu</span></button>
+            <button type="button" data-language="Marathi" class="language-pill rounded-full border px-3.5 py-2 text-xs font-semibold transition">मराठी <span class="ml-1">Marathi</span></button>
+            <button type="button" data-language="Bengali" class="language-pill rounded-full border px-3.5 py-2 text-xs font-semibold transition">বাংলা <span class="ml-1">Bengali</span></button>
+            <button type="button" data-language="Gujarati" class="language-pill rounded-full border px-3.5 py-2 text-xs font-semibold transition">ગુજરાતી <span class="ml-1">Gujarati</span></button>
+            <span class="mx-1 hidden h-5 w-px bg-slate-200 sm:block"></span>
+            <button type="button" data-language="urgent" class="language-pill rounded-full border px-3.5 py-2 text-xs font-semibold transition"><span class="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-red-500"></span>Urgent Only</button>
+          </div>
+        </section>
+
+        <div class="mb-4 flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-bold text-slate-800">Autonomously completed calls <span id="visible-count" class="ml-1 font-medium text-slate-400">(4)</span></h2>
+            <p class="mt-1 text-xs text-slate-500">Each action is completed during the call and its guardian is notified automatically.</p>
+          </div>
+          <span class="hidden items-center gap-1.5 text-xs font-medium text-slate-500 sm:flex"><span class="h-2 w-2 rounded-full bg-emerald-500"></span>Live feed</span>
+        </div>
+        <div id="call-grid" class="grid grid-cols-1 gap-4 xl:grid-cols-2"></div>
+        <div id="empty-state" class="hidden rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+          <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400"><svg viewBox="0 0 24 24" fill="none" class="h-6 w-6" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          <p class="mt-3 text-sm font-semibold text-slate-700">No calls match these filters</p>
+          <p class="mt-1 text-xs text-slate-500">Try another language, category, or search term.</p>
+          <button id="clear-filters" class="mt-4 text-xs font-semibold text-emerald-700 hover:text-emerald-800">Clear filters</button>
+        </div>
+        <footer class="mt-8 border-t border-slate-200 py-5 text-center text-[11px] text-slate-400">Sahaaya — Healthcare, understood. Voice-first care with zero human handoffs.</footer>
+        </div>
+
+        <section id="doctor-schedules-view" class="hidden">
+          <div class="mb-7">
+            <div class="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.18em] text-emerald-700 sm:text-[11px]">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>Live Doctor Schedules
+            </div>
+            <div class="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+              <div>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-[30px]">Today’s doctor roster</h1>
+                <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-500">See today’s booked patients and next-day alternatives, with exact appointment times, spoken languages, and guardian notification status.</p>
+              </div>
+              <span class="inline-flex w-fit items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800"><span class="h-2 w-2 rounded-full bg-emerald-500"></span><span id="schedule-total-label">13 appointments today</span></span>
+            </div>
+          </div>
+
+          <div id="doctor-summary-grid" class="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"></div>
+
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Patient booking roster</h2>
+              <p class="mt-1 text-xs text-slate-500">Select a doctor card or filter below to view their booked patients.</p>
+            </div>
+            <div id="doctor-filter-pills" class="flex flex-wrap gap-2" aria-label="Filter schedule by doctor"></div>
+          </div>
+
+          <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <p id="roster-title" class="text-sm font-bold text-slate-800">All Doctors</p>
+              <span class="text-[11px] font-medium text-slate-400">Times shown in local hospital time</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full min-w-[1020px] border-collapse text-left">
+                <thead class="bg-slate-50">
+                  <tr class="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500">
+                    <th class="px-5 py-3">Time Slot</th>
+                    <th class="px-5 py-3">Patient Name &amp; Age</th>
+                    <th class="px-5 py-3">Doctor</th>
+                    <th class="px-5 py-3">Spoken Language</th>
+                    <th class="px-5 py-3">Reason / Chief Complaint</th>
+                    <th class="px-5 py-3">Booking &amp; Guardian</th>
+                    <th class="px-5 py-3">Visit Status</th>
+                  </tr>
+                </thead>
+                <tbody id="booking-rows" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+            <div id="roster-empty-state" class="hidden px-6 py-12 text-center text-sm text-slate-500">No appointments for this doctor yet.</div>
+          </div>
+        </section>
+
+        <section id="interpreter-view" class="hidden">
+          <div class="mb-7">
+            <div class="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.18em] text-emerald-700 sm:text-[11px]">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>In-Cabin Voice Translation
+            </div>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-[30px]">Live Clinic Interpreter</h1>
+            <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-500">A natural two-way conversation between patient and doctor, translated as they speak in the consultation room.</p>
+          </div>
+
+          <div class="mb-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div class="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+              <label class="block w-full max-w-xl">
+                <span class="mb-2 block text-xs font-bold text-slate-700">Patient &amp; language pair</span>
+                <select id="interpreter-patient" class="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-800 outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50">
+                  <option value="annapurna">Annapurna Rao · Kannada ↔ English</option>
+                  <option value="ramesh">Ramesh Kumar · Hindi ↔ English</option>
+                  <option value="meenakshi">Meenakshi Amma · Tamil ↔ English</option>
+                  <option value="srinivas">Srinivas Reddy · Telugu ↔ English</option>
+                  <option value="shantabai">Shantabai Kulkarni · Marathi ↔ English</option>
+                  <option value="subhash">Subhash Chatterjee · Bengali ↔ English</option>
+                  <option value="hansaben">Hansaben Patel · Gujarati ↔ English</option>
+                </select>
+              </label>
+              <div class="flex items-center gap-3 rounded-xl bg-emerald-50 px-4 py-3">
+                <span class="flex h-9 w-9 items-center justify-center rounded-full bg-white text-emerald-700">
+                  <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2m3-8V3m-2 2h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <span>
+                  <span id="interpreter-patient-name" class="block text-sm font-bold text-emerald-950">Annapurna Rao, 70</span>
+                  <span id="interpreter-pair-label" class="mt-0.5 block text-xs font-medium text-emerald-800">ಕನ್ನಡ Kannada ↔ English</span>
+                </span>
+              </div>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+              <span id="interpreter-guardian" class="text-xs text-slate-500">Guardian: Son · +91 9845X XXXXX</span>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-500">
+                <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>Demo simulation · no microphone access required
+              </span>
+            </div>
+          </div>
+
+          <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="Live two-way translation">
+            <div class="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:px-6">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Two-way conversation</h2>
+                <p class="mt-1 text-xs text-slate-500">Patient speech → English for doctor · Doctor speech → patient’s language</p>
+              </div>
+              <span id="interpreter-status" class="inline-flex w-fit items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-600">
+                <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>Ready to start
+              </span>
+            </div>
+            <div id="interpreter-feed" class="max-h-[480px] min-h-[220px] space-y-3 overflow-y-auto bg-slate-50/60 p-4 sm:p-6">
+              <div id="interpreter-empty-state" class="flex min-h-[180px] flex-col items-center justify-center text-center">
+                <span class="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+                  <svg viewBox="0 0 24 24" fill="none" class="h-6 w-6" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2m3-8V3m-2 2h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <p class="mt-3 text-sm font-semibold text-slate-700">Your translated conversation will appear here</p>
+                <p class="mt-1 max-w-sm text-xs leading-5 text-slate-500">Start the demo to see patient speech translated to English and the doctor’s reply spoken back in the patient’s language.</p>
+              </div>
+            </div>
+            <div class="flex flex-col items-stretch justify-between gap-3 border-t border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
+              <button id="start-translation" type="button" class="inline-flex min-h-14 items-center justify-center gap-3 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-100">
+                <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true"><rect x="8" y="3" width="8" height="13" rx="4" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-4 0h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span>Start Live Voice Translation</span>
+              </button>
+              <button id="end-consultation" type="button" class="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50 focus:outline-none focus:ring-4 focus:ring-emerald-50 sm:text-sm">
+                <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4" aria-hidden="true"><path d="M5 5h14v11H8l-3 3V5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 9h8m-8 3h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                End Consultation &amp; Send Guardian Summary
+              </button>
+            </div>
+          </section>
+
+          <section id="guardian-summary" class="mt-5 hidden rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6" aria-live="polite">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-start">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700">
+                <svg viewBox="0 0 20 20" fill="none" class="h-5 w-5" aria-hidden="true"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <div>
+                <h2 class="text-sm font-bold text-emerald-950">Consultation complete · Guardian summary sent</h2>
+                <p id="guardian-summary-recipient" class="mt-1 text-xs text-emerald-800"></p>
+                <div class="mt-3 rounded-xl border border-emerald-100 bg-white/80 p-4">
+                  <p class="text-[10px] font-bold uppercase tracking-[.12em] text-emerald-700">After-visit medication instructions · Demo</p>
+                  <p id="guardian-summary-instructions" class="mt-2 text-sm leading-6 text-slate-700"></p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <section id="reminders-view" class="hidden">
+          <div class="mb-7">
+            <div class="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.18em] text-emerald-700 sm:text-[11px]">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>Outbound Medication Reminders
+            </div>
+            <div class="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+              <div>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-[30px]">Medication adherence tracker</h1>
+                <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-500">Schedule a patient-friendly reminder in their language. Phone responses or the dashboard call popup record the dose, and missed doses alert the guardian.</p>
+              </div>
+              <span class="inline-flex w-fit items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                <span class="h-2 w-2 rounded-full bg-emerald-500"></span><span id="reminder-summary">0 reminders</span>
+              </span>
+            </div>
+          </div>
+
+          <form id="reminder-form" class="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Schedule a medication reminder</h2>
+                <p class="mt-1 text-xs leading-5 text-slate-500">Phone numbers must include country code, for example +91XXXXXXXXXX. Adding a reminder does not place a call.</p>
+              </div>
+              <span class="rounded-full bg-emerald-50 px-3 py-1.5 text-[10px] font-bold text-emerald-800">Patient keypad · 1 Taken · 2 Missed</span>
+            </div>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <label class="block">
+                <span class="mb-1.5 block text-xs font-semibold text-slate-700">Patient Name</span>
+                <input name="patient_name" required maxlength="100" autocomplete="name" class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50" placeholder="e.g. Annapurna Rao">
+              </label>
+              <label class="block">
+                <span class="mb-1.5 block text-xs font-semibold text-slate-700">Mobile Number</span>
+                <input name="phone" type="tel" required maxlength="32" pattern="\+[1-9][0-9]{7,14}" autocomplete="tel" class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50" placeholder="+919876543210">
+              </label>
+              <label class="block">
+                <span class="mb-1.5 block text-xs font-semibold text-slate-700">Guardian Number</span>
+                <input name="guardian_phone" type="tel" required maxlength="32" pattern="\+[1-9][0-9]{7,14}" autocomplete="tel" class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50" placeholder="+919876543211">
+              </label>
+              <label class="block">
+                <span class="mb-1.5 block text-xs font-semibold text-slate-700">Language</span>
+                <select name="language" required class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50">
+                  <option value="Kannada">ಕನ್ನಡ · Kannada</option>
+                  <option value="Hindi">हिन्दी · Hindi</option>
+                  <option value="Tamil">தமிழ் · Tamil</option>
+                  <option value="Telugu">తెలుగు · Telugu</option>
+                  <option value="Marathi">मराठी · Marathi</option>
+                  <option value="Bengali">বাংলা · Bengali</option>
+                  <option value="Gujarati">ગુજરાતી · Gujarati</option>
+                </select>
+              </label>
+              <label class="block">
+                <span class="mb-1.5 block text-xs font-semibold text-slate-700">Medicine &amp; Instructions</span>
+                <input name="medicine" required maxlength="250" class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50" placeholder="e.g. BP tablet · after breakfast">
+              </label>
+              <label class="block">
+                <span class="mb-1.5 block text-xs font-semibold text-slate-700">Reminder Time</span>
+                <input name="time" type="time" required class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-50">
+              </label>
+            </div>
+            <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+              <p class="max-w-xl text-[11px] leading-5 text-slate-500">Real calls require Twilio credentials and a publicly reachable HTTPS <code class="rounded bg-slate-100 px-1 py-0.5">PUBLIC_URL</code>. Sample rows are demo-only and never dialed.</p>
+              <button type="submit" class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-100">
+                <svg viewBox="0 0 20 20" fill="none" class="h-4 w-4" aria-hidden="true"><path d="M10 4v12m-6-6h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                Add Reminder
+              </button>
+            </div>
+          </form>
+
+          <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="Medication adherence tracker">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Medication adherence</h2>
+                <p class="mt-1 text-xs text-slate-500">Call now to collect a response; if Vapi outbound calling is restricted, use the interactive dashboard call.</p>
+              </div>
+              <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-[10px] font-semibold text-emerald-800">
+                ● Auto-Scheduler Active (Calls fire on time automatically)
+              </span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full min-w-[980px] border-collapse text-left">
+                <thead class="bg-slate-50">
+                  <tr class="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500">
+                    <th class="px-5 py-3">Patient</th>
+                    <th class="px-5 py-3">Medicine &amp; Instructions</th>
+                    <th class="px-5 py-3">Language / Time</th>
+                    <th class="px-5 py-3">Guardian</th>
+                    <th class="px-5 py-3">Status</th>
+                    <th class="px-5 py-3">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="reminder-rows" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+            <div id="reminders-empty-state" class="hidden px-6 py-12 text-center text-sm text-slate-500">No medication reminders yet. Add one above to get started.</div>
+          </section>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast-region" class="pointer-events-none fixed bottom-5 right-5 z-50 flex flex-col gap-2" aria-live="polite"></div>
+  <dialog id="incoming-reminder-dialog" class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-slate-200 p-0 shadow-2xl backdrop:bg-slate-900/50" aria-labelledby="incoming-reminder-title">
+    <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
+      <div>
+        <p class="text-[10px] font-bold uppercase tracking-[.15em] text-emerald-700">Sahaaya · Interactive fallback</p>
+        <h2 id="incoming-reminder-title" class="mt-1 text-lg font-bold text-slate-900">Incoming Medication Reminder Call</h2>
+      </div>
+      <button id="close-incoming-reminder" type="button" class="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-500 hover:bg-slate-100" aria-label="Close reminder call">✕</button>
+    </div>
+    <div class="space-y-4 px-5 py-5">
+      <div class="rounded-xl border border-emerald-100 bg-emerald-50/70 p-4">
+        <p id="incoming-reminder-patient" class="text-sm font-bold text-emerald-950"></p>
+        <p id="incoming-reminder-medicine" class="mt-1 text-xs leading-5 text-emerald-900"></p>
+      </div>
+      <p id="incoming-reminder-status" class="min-h-5 text-sm text-slate-600" aria-live="polite">Preparing the translated reminder…</p>
+      <div class="flex flex-wrap gap-2">
+        <button id="play-incoming-reminder" type="button" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50" disabled>Play reminder</button>
+        <button id="listen-incoming-reminder" type="button" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50" disabled>Speak your reply</button>
+      </div>
+      <p id="incoming-reminder-script" class="rounded-xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700" aria-live="polite"></p>
+      <div class="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+        <button type="button" data-reminder-response="Missed" class="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-800 hover:bg-red-100">Missed</button>
+        <button type="button" data-reminder-response="Taken" class="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Taken</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="transcript-dialog" class="m-auto w-[calc(100%-2rem)] max-w-xl rounded-2xl border border-slate-200 p-0 shadow-2xl backdrop:bg-slate-900/40">
+    <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
+      <div>
+        <p class="text-[10px] font-bold uppercase tracking-[.15em] text-emerald-700">Call transcript</p>
+        <h2 id="transcript-title" class="mt-1 text-base font-bold text-slate-900"></h2>
+      </div>
+      <button id="close-transcript" type="button" class="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-500 hover:bg-slate-100" aria-label="Close transcript">✕</button>
+    </div>
+    <div id="transcript-content" class="space-y-4 px-5 py-5"></div>
+  </dialog>
+
+  <script>
+    const calls = [
+      {
+        id: 1, category: "appointment", label: "✓ Auto-Booked by Voice AI", tone: "green", language: "Kannada",
+        name: "Annapurna Rao", age: 70, initials: "AR", phone: "+91 9845X XXXXX", guardian: "Son: +91 9845X XXXXX",
+        time: "2 mins ago", duration: "0:34", slotFull: false, urgent: false,
+        original: "ನನ್ನ ಮೊಣಕಾಲು ನೋವಿಗೆ ಡಾಕ್ಟರ್ ಶೆಟ್ಟಿ ಅವರನ್ನು ಯಾವಾಗ ನೋಡಬಹುದು?",
+        summary: "Booked: Orthopedics — Dr. Shetty, Today 4:15 PM",
+        detail: "Live schedule checked · Slot booked during the call",
+        checkInLabel: "Patient Checked In",
+        doctorId: "shetty", appointmentDay: "Today", appointmentTime: "04:15 PM", chiefComplaint: "Knee pain follow-up",
+        simulateAs: { name: "Suresh Gowda", age: 67, initials: "SG", phone: "+91 9908X XXXXX", guardian: "Daughter: +91 9908X XXXXX", original: "ನನಗೆ ಸಂಜೆ ಡಾಕ್ಟರ್ ಶೆಟ್ಟಿ ಅವರ ಅಪಾಯಿಂಟ್ಮೆಂಟ್ ಬೇಕು." },
+        actions: ["transcript", "reschedule", "checkIn"]
+      },
+      {
+        id: 2, category: "appointment", label: "✓ Auto-Rescheduled (Today Full)", tone: "amber", language: "Hindi",
+        name: "Ramesh Kumar", age: 68, initials: "RK", phone: "+91 9876X XXXXX", guardian: "Daughter: +91 9876X XXXXX",
+        time: "8 mins ago", duration: "0:42", slotFull: true, urgent: false,
+        original: "आज डॉ. राव से मिलना है। क्या आज के लिए कोई समय मिल सकता है?",
+        summary: "Dr. Rao was full today. The Voice AI offered the next available slot and booked: General Medicine — Tomorrow at 10:30 AM.",
+        detail: "Alternative offered and accepted on the call · No receptionist approval",
+        doctorId: "rao", appointmentDay: "Tomorrow", appointmentTime: "10:30 AM", chiefComplaint: "Fever & headache",
+        simulateAs: { name: "Vijay Kumar", age: 71, initials: "VK", phone: "+91 9821X XXXXX", guardian: "Daughter: +91 9821X XXXXX", original: "मुझे आज डॉ. राव से मिलना है। क्या कोई और समय मिल सकता है?" },
+        actions: ["transcript", "reschedule", "checkIn"]
+      },
+      {
+        id: 3, category: "refill", label: "✓ Refill Sent to Pharmacy", tone: "blue", language: "Tamil",
+        name: "Meenakshi Amma", age: 76, initials: "MA", phone: "+91 9900X XXXXX", guardian: "Daughter: +91 9900X XXXXX",
+        time: "12 mins ago", duration: "0:39", slotFull: false, urgent: false,
+        original: "எனக்கு ரத்த அழுத்தம் மற்றும் சர்க்கரை மாத்திரைகள் தீர்ந்துவிட்டன. மீண்டும் அனுப்புங்கள்.",
+        summary: "BP & sugar tablets requested — Prescription verified and delivery automatically queued.",
+        detail: "Prescription checked · Pharmacy notified · Delivery queued",
+        actions: ["transcript", "delivered"]
+      },
+      {
+        id: 4, category: "urgent", label: "⚠ Urgent / Priority Waitlist", tone: "red", language: "Kannada",
+        name: "Shankarappa", age: 74, initials: "S", phone: "+91 9811X XXXXX", guardian: "Son: +91 9811X XXXXX",
+        time: "18 mins ago", duration: "0:31", slotFull: true, urgent: true,
+        original: "ನನಗೆ ತುಂಬಾ ತಲೆಸುತ್ತುತ್ತಿದೆ. ಇಂದು ಡಾ. ನಾಯರ್ ಅವರನ್ನು ನೋಡಬೇಕು.",
+        summary: "Dizziness reported. Dr. Nair was full today — priority waitlist created and urgent nurse callback flagged.",
+        detail: "Immediate alert sent to guardian · Nurse callback prioritized",
+        actions: ["transcript", "checkIn"]
+      },
+      {
+        id: 5, category: "appointment", label: "✓ Auto-Booked by Voice AI", tone: "green", language: "Marathi",
+        name: "Shantabai Kulkarni", age: 74, initials: "SK", phone: "+91 9822X XXXXX", guardian: "Son: +91 9822X XXXXX",
+        time: "24 mins ago", duration: "0:46", slotFull: false, urgent: false,
+        original: "मला उद्या सकाळी डॉ. देशमुख यांची अपॉइंटमेंट हवी आहे, गुडघ्यात खूप दुखत आहे.",
+        summary: "Booked: Orthopedics (Dr. Deshmukh) — Tomorrow, 11:00 AM (Knee pain follow-up).",
+        detail: "Live schedule checked · Tomorrow slot booked during the call",
+        doctorId: "deshmukh", appointmentDay: "Tomorrow", appointmentTime: "11:00 AM", chiefComplaint: "Knee pain follow-up",
+        simulateAs: { name: "Vijay Kulkarni", age: 68, initials: "VK", phone: "+91 9834X XXXXX", guardian: "Son: +91 9834X XXXXX", original: "मला उद्या डॉ. देशमुख यांच्याकडे गुडघेदुखीसाठी भेट हवी आहे." },
+        actions: ["transcript", "reschedule", "checkIn"]
+      },
+      {
+        id: 6, category: "refill", label: "✓ Refill Sent to Pharmacy", tone: "blue", language: "Bengali",
+        name: "Subhash Chatterjee", age: 78, initials: "SC", phone: "+91 9830X XXXXX", guardian: "Daughter: +91 9830X XXXXX",
+        time: "31 mins ago", duration: "0:43", slotFull: false, urgent: false,
+        original: "আমার প্রেসার আর সুগারের ওষুধ শেষ হয়ে গেছে, দয়া করে আবার পাঠিয়ে দেবেন।",
+        summary: "BP & sugar tablets requested — Prescription verified and delivery automatically queued.",
+        detail: "Prescription checked · Pharmacy notified · Delivery queued",
+        simulateAs: { name: "Madhuri Das", age: 70, initials: "MD", phone: "+91 9831X XXXXX", guardian: "Daughter: +91 9831X XXXXX", original: "আমার ওষুধ শেষ হয়ে গেছে, আবার পাঠানোর ব্যবস্থা করবেন?" },
+        actions: ["transcript", "delivered"]
+      },
+      {
+        id: 7, category: "appointment", label: "✓ Auto-Rescheduled (Today Full)", tone: "amber", language: "Gujarati",
+        name: "Hansaben Patel", age: 71, initials: "HP", phone: "+91 9825X XXXXX", guardian: "Son: +91 9825X XXXXX",
+        time: "38 mins ago", duration: "0:49", slotFull: true, urgent: false,
+        original: "મારે આજે ડૉ. શાહને બતાવવું છે, પણ જો આજે જગ્યા ન હોય તો આવતીકાલે સવારે રાખજો.",
+        summary: "Dr. Shah full today — Auto-booked next available slot: Tomorrow, 10:15 AM.",
+        detail: "Today full · Alternative time offered and booked during the call",
+        doctorId: "shah", appointmentDay: "Tomorrow", appointmentTime: "10:15 AM", chiefComplaint: "Consultation requested",
+        simulateAs: { name: "Kirit Patel", age: 69, initials: "KP", phone: "+91 9826X XXXXX", guardian: "Son: +91 9826X XXXXX", original: "આજે ડૉક્ટર શાહ માટે સમય નથી? કાલે સવારે સમય રાખજો." },
+        actions: ["transcript", "reschedule", "checkIn"]
+      }
+    ];
+
+    let medicationReminders = [
+      { id: "demo-annapurna", patient_name: "Annapurna Rao", phone: "+910000000001", guardian_phone: "+910000000101", language: "Kannada", medicine: "Blood pressure tablet · 1 tablet after breakfast", time: "08:00 AM", status: "Scheduled", demo: true },
+      { id: "demo-meenakshi", patient_name: "Meenakshi Amma", phone: "+910000000002", guardian_phone: "+910000000102", language: "Tamil", medicine: "Blood sugar tablet · as prescribed", time: "09:00 AM", status: "Taken", responded_at: "Today · 09:04 AM", demo: true },
+      { id: "demo-lakshmi", patient_name: "Lakshmi Devi", phone: "+910000000003", guardian_phone: "+910000000103", language: "Hindi", medicine: "Heart medication · evening dose", time: "06:00 PM", status: "Missed", responded_at: "Today · 06:12 PM", guardian_notification_status: "Demo only", demo: true }
+    ];
+
+    const scenarioTemplates = calls.map(call => ({ ...call }));
+    const doctors = [
+      { id: "shetty", name: "Dr. Ramesh Shetty", shortName: "Dr. Shetty", department: "Orthopedics", booked: 4, capacity: 6, activeToday: true, nextSlot: "Tomorrow 9:00 AM", openTimes: ["04:30 PM", "05:00 PM"], nextDayOpenTimes: ["09:30 AM", "10:00 AM"] },
+      { id: "rao", name: "Dr. Kavitha Rao", shortName: "Dr. Rao", department: "General Medicine", booked: 6, capacity: 6, activeToday: true, nextSlot: "Tomorrow 10:30 AM", openTimes: [], nextDayOpenTimes: ["11:00 AM", "11:30 AM"] },
+      { id: "nair", name: "Dr. Arvind Nair", shortName: "Dr. Nair", department: "Cardiology", booked: 3, capacity: 5, activeToday: true, nextSlot: "Tomorrow 9:30 AM", openTimes: ["04:00 PM", "04:30 PM"], nextDayOpenTimes: ["10:00 AM", "10:30 AM"] },
+      { id: "deshmukh", name: "Dr. Deshmukh", shortName: "Dr. Deshmukh", department: "Orthopedics", booked: 0, capacity: 6, activeToday: false, nextSlot: "Tomorrow 11:00 AM", openTimes: [], nextDayOpenTimes: ["11:30 AM", "12:00 PM"] },
+      { id: "shah", name: "Dr. Shah", shortName: "Dr. Shah", department: "Outpatient Care", booked: 0, capacity: 5, activeToday: false, nextSlot: "Tomorrow 10:15 AM", openTimes: [], nextDayOpenTimes: ["10:45 AM", "11:15 AM"] }
+    ];
+    const bookings = [
+      { id: "b-1", doctorId: "shetty", date: "Today", time: "10:00 AM", name: "Lakshmi Devi", age: 72, language: "Kannada", reason: "Knee pain follow-up", status: "Scheduled" },
+      { id: "b-2", doctorId: "shetty", date: "Today", time: "11:30 AM", name: "Prakash Hegde", age: 65, language: "Kannada", reason: "Post-surgery mobility review", status: "Checked In" },
+      { id: "b-3", doctorId: "shetty", date: "Today", time: "02:15 PM", name: "Fatima Begum", age: 69, language: "Hindi", reason: "Swelling and gait assessment", status: "Scheduled" },
+      { id: "b-4", doctorId: "shetty", date: "Today", time: "04:15 PM", name: "Annapurna Rao", age: 70, language: "Kannada", reason: "Knee pain consultation", status: "Scheduled" },
+      { id: "b-5", doctorId: "rao", date: "Today", time: "09:00 AM", name: "Geetha Menon", age: 63, language: "Hindi", reason: "Fever & headache", status: "Scheduled" },
+      { id: "b-6", doctorId: "rao", date: "Today", time: "09:30 AM", name: "Arun Kumar", age: 58, language: "Hindi", reason: "Blood pressure review", status: "Completed" },
+      { id: "b-7", doctorId: "rao", date: "Today", time: "10:00 AM", name: "Sushila Devi", age: 74, language: "Kannada", reason: "Diabetes follow-up", status: "Scheduled" },
+      { id: "b-8", doctorId: "rao", date: "Today", time: "11:00 AM", name: "Naveen Shah", age: 52, language: "Hindi", reason: "Gastric discomfort", status: "Scheduled" },
+      { id: "b-9", doctorId: "rao", date: "Today", time: "02:00 PM", name: "Ravi Narayanan", age: 67, language: "Tamil", reason: "Medication review", status: "Checked In" },
+      { id: "b-10", doctorId: "rao", date: "Today", time: "03:30 PM", name: "Kamala Joshi", age: 60, language: "Hindi", reason: "Fatigue & thyroid review", status: "Scheduled" },
+      { id: "b-11", doctorId: "rao", date: "Tomorrow", time: "10:30 AM", name: "Ramesh Kumar", age: 68, language: "Hindi", reason: "Fever & headache", status: "Scheduled" },
+      { id: "b-12", doctorId: "nair", date: "Today", time: "10:30 AM", name: "Anand Kumar", age: 61, language: "Kannada", reason: "Cardiac review after ECG", status: "Scheduled" },
+      { id: "b-13", doctorId: "nair", date: "Today", time: "12:00 PM", name: "Banu Priya", age: 57, language: "Tamil", reason: "Blood pressure monitoring", status: "Checked In" },
+      { id: "b-14", doctorId: "nair", date: "Today", time: "03:00 PM", name: "Mallikarjun", age: 72, language: "Kannada", reason: "Palpitations follow-up", status: "Scheduled" },
+      { id: "b-15", doctorId: "deshmukh", date: "Tomorrow", time: "11:00 AM", name: "Shantabai Kulkarni", age: 74, language: "Marathi", reason: "Knee pain follow-up", status: "Scheduled" },
+      { id: "b-16", doctorId: "shah", date: "Tomorrow", time: "10:15 AM", name: "Hansaben Patel", age: 71, language: "Gujarati", reason: "Consultation requested", status: "Scheduled" }
+    ];
+
+    const icon = {
+      check: '<svg viewBox="0 0 20 20" fill="none" class="h-4 w-4" aria-hidden="true"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      play: '<svg viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path d="M6.5 4.8a1 1 0 0 1 1.5-.86l8 5.2a1 1 0 0 1 0 1.72l-8 5.2a1 1 0 0 1-1.5-.86V4.8Z"/></svg>',
+      pause: '<svg viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path d="M5.5 4.5A1.5 1.5 0 0 1 7 3h.5A1.5 1.5 0 0 1 9 4.5v11A1.5 1.5 0 0 1 7.5 17H7a1.5 1.5 0 0 1-1.5-1.5v-11Zm6 0A1.5 1.5 0 0 1 13 3h.5A1.5 1.5 0 0 1 15 4.5v11a1.5 1.5 0 0 1-1.5 1.5H13a1.5 1.5 0 0 1-1.5-1.5v-11Z"/></svg>'
+    };
+
+    let activeCategory = "all";
+    let activeLanguage = "all";
+    let searchTerm = "";
+    let nextId = 5;
+    let nextScenarioIndex = 0;
+    let nextBookingId = 17;
+    let activeView = "calls";
+    let selectedDoctor = "all";
+    let interpreterInterval = null;
+    let interpreterExchangeIndex = 0;
+    let consultationEnded = false;
+    const dismissedBrowserReminderIds = new Set();
+    let activeBrowserReminderId = null;
+    let browserReminderAudio = null;
+    let browserReminderRecognition = null;
+    let browserReminderRecorder = null;
+    let browserReminderStream = null;
+    let browserReminderChunks = [];
+    const interpreterPatients = {
+      annapurna: {
+        name: "Annapurna Rao", age: 70, language: "Kannada", nativeLabel: "ಕನ್ನಡ Kannada", guardian: "Son · +91 9845X XXXXX",
+        exchanges: [
+          { patient: "ನನಗೆ ಕಳೆದ ಕೆಲವು ದಿನಗಳಿಂದ ಮೊಣಕಾಲಿನಲ್ಲಿ ನೋವು ಇದೆ.", english: "I've had knee pain for the past few days.", doctor: "When did the pain begin?", regional: "ನೋವು ಯಾವಾಗ ಶುರುವಾಯಿತು?" },
+          { patient: "ನಡೆಯುವಾಗ ಹೆಚ್ಚು ನೋವಾಗುತ್ತದೆ.", english: "It hurts more when I walk.", doctor: "I understand. I will examine your knee now.", regional: "ಸರಿ, ನಾನು ಈಗ ನಿಮ್ಮ ಮೊಣಕಾಲನ್ನು ಪರೀಕ್ಷಿಸುತ್ತೇನೆ." }
+        ]
+      },
+      ramesh: {
+        name: "Ramesh Kumar", age: 68, language: "Hindi", nativeLabel: "हिन्दी Hindi", guardian: "Daughter · +91 9876X XXXXX",
+        exchanges: [
+          { patient: "मुझे पिछले कुछ दिनों से घुटने में दर्द है।", english: "I've had knee pain for the past few days.", doctor: "When did the pain begin?", regional: "यह दर्द कब से शुरू हुआ?" },
+          { patient: "चलते समय दर्द बढ़ जाता है।", english: "The pain gets worse when I walk.", doctor: "I understand. I will examine your knee now.", regional: "मैं समझ गया। अब आपके घुटने की जांच करूंगा।" }
+        ]
+      },
+      meenakshi: {
+        name: "Meenakshi Amma", age: 76, language: "Tamil", nativeLabel: "தமிழ் Tamil", guardian: "Daughter · +91 9900X XXXXX",
+        exchanges: [
+          { patient: "எனக்கு சில நாட்களாக முழங்காலில் வலி இருக்கிறது.", english: "I've had knee pain for the past few days.", doctor: "When did the pain begin?", regional: "இந்த வலி எப்போது தொடங்கியது?" },
+          { patient: "நடக்கும்போது வலி அதிகமாகிறது.", english: "The pain gets worse when I walk.", doctor: "I understand. I will examine your knee now.", regional: "சரி, இப்போது உங்கள் முழங்காலைப் பரிசோதிக்கிறேன்." }
+        ]
+      },
+      srinivas: {
+        name: "Srinivas Reddy", age: 64, language: "Telugu", nativeLabel: "తెలుగు Telugu", guardian: "Son · +91 9844X XXXXX",
+        exchanges: [
+          { patient: "కొన్ని రోజులుగా మోకాలి నొప్పిగా ఉంది.", english: "I've had knee pain for the past few days.", doctor: "When did the pain begin?", regional: "ఈ నొప్పి ఎప్పుడు మొదలైంది?" },
+          { patient: "నడిచేటప్పుడు నొప్పి ఎక్కువవుతుంది.", english: "The pain gets worse when I walk.", doctor: "I understand. I will examine your knee now.", regional: "సరే, ఇప్పుడు మీ మోకాలిని పరీక్షిస్తాను." }
+        ]
+      },
+      shantabai: {
+        name: "Shantabai Kulkarni", age: 74, language: "Marathi", nativeLabel: "मराठी Marathi", guardian: "Son · +91 9822X XXXXX",
+        exchanges: [
+          { patient: "मला काही दिवसांपासून गुडघ्यात दुखत आहे.", english: "My knee has been hurting for a few days.", doctor: "When did the pain begin?", regional: "गुडघेदुखी कधी सुरू झाली?" },
+          { patient: "चालताना वेदना जास्त होतात.", english: "The pain gets worse when I walk.", doctor: "I understand. I will examine your knee now.", regional: "ठीक आहे, मी आता तुमच्या गुडघ्याची तपासणी करतो." }
+        ]
+      },
+      subhash: {
+        name: "Subhash Chatterjee", age: 78, language: "Bengali", nativeLabel: "বাংলা Bengali", guardian: "Daughter · +91 9830X XXXXX",
+        exchanges: [
+          { patient: "কয়েক দিন ধরে আমার হাঁটুতে ব্যথা হচ্ছে।", english: "I've had knee pain for the past few days.", doctor: "When did the pain begin?", regional: "হাঁটুর ব্যথা কবে থেকে শুরু হয়েছে?" },
+          { patient: "হাঁটলে ব্যথা বেড়ে যায়।", english: "The pain gets worse when I walk.", doctor: "I understand. I will examine your knee now.", regional: "বুঝতে পেরেছি। এখন আপনার হাঁটু পরীক্ষা করব।" }
+        ]
+      },
+      hansaben: {
+        name: "Hansaben Patel", age: 71, language: "Gujarati", nativeLabel: "ગુજરાતી Gujarati", guardian: "Son · +91 9825X XXXXX",
+        exchanges: [
+          { patient: "મારા ઘૂંટણમાં થોડા દિવસથી દુખાવો છે.", english: "I've had knee pain for the past few days.", doctor: "When did the pain begin?", regional: "આ દુખાવો ક્યારથી શરૂ થયો?" },
+          { patient: "ચાલતી વખતે દુખાવો વધી જાય છે.", english: "The pain gets worse when I walk.", doctor: "I understand. I will examine your knee now.", regional: "સમજાયું. હવે હું તમારા ઘૂંટણની તપાસ કરીશ." }
+        ]
+      }
+    };
+
+    function escapeHTML(value) {
+      return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+    }
+
+    function makeWaveform() {
+      return Array.from({ length: 34 }, (_, index) => {
+        const height = 5 + ((index * 17 + 11) % 18);
+        return `<span class="wave-bar" style="height:${height}px"></span>`;
+      }).join("");
+    }
+
+    const speechLanguageCodes = {
+      Kannada: "kn-IN",
+      Hindi: "hi-IN",
+      Tamil: "ta-IN",
+      Telugu: "te-IN",
+      Marathi: "mr-IN",
+      Bengali: "bn-IN",
+      Gujarati: "gu-IN"
+    };
+    const speechTransliteration = {
+      Kannada: {
+        consonants: { "ಕ":"k","ಖ":"kh","ಗ":"g","ಘ":"gh","ಙ":"ng","ಚ":"ch","ಛ":"chh","ಜ":"j","ಝ":"jh","ಞ":"ny","ಟ":"t","ಠ":"th","ಡ":"d","ಢ":"dh","ಣ":"n","ತ":"t","ಥ":"th","ದ":"d","ಧ":"dh","ನ":"n","ಪ":"p","ಫ":"ph","ಬ":"b","ಭ":"bh","ಮ":"m","ಯ":"y","ರ":"r","ಲ":"l","ವ":"v","ಶ":"sh","ಷ":"sh","ಸ":"s","ಹ":"h","ಳ":"l" },
+        vowels: { "ಅ":"a","ಆ":"aa","ಇ":"i","ಈ":"ee","ಉ":"u","ಊ":"oo","ಋ":"ri","ಎ":"e","ಏ":"e","ಐ":"ai","ಒ":"o","ಓ":"oo","ಔ":"au" },
+        matras: { "ಾ":"aa","ಿ":"i","ೀ":"ee","ು":"u","ೂ":"oo","ೃ":"ri","ೆ":"e","ೇ":"e","ೈ":"ai","ೊ":"o","ೋ":"oo","ೌ":"au" },
+        virama: "್", marks: { "ಂ":"n","ಃ":"h","ಁ":"n","।":".","॥":"." }
+      },
+      Tamil: {
+        consonants: { "க":"k","ங":"ng","ச":"ch","ஞ":"ny","ட":"t","ண":"n","த":"th","ந":"n","ப":"p","ம":"m","ய":"y","ர":"r","ல":"l","வ":"v","ழ":"zh","ள":"l","ற":"r","ன":"n","ஜ":"j","ஷ":"sh","ஸ":"s","ஹ":"h" },
+        vowels: { "அ":"a","ஆ":"aa","இ":"i","ஈ":"ee","உ":"u","ஊ":"oo","எ":"e","ஏ":"ay","ஐ":"ai","ஒ":"o","ஓ":"oh","ஔ":"au" },
+        matras: { "ா":"aa","ி":"i","ீ":"ee","ு":"u","ூ":"oo","ெ":"e","ே":"ay","ை":"ai","ொ":"o","ோ":"oh","ௌ":"au" },
+        virama: "்", marks: { "ஂ":"n","ஃ":"h","।":".","॥":"." }
+      },
+      Telugu: {
+        consonants: { "క":"k","ఖ":"kh","గ":"g","ఘ":"gh","ఙ":"ng","చ":"ch","ఛ":"chh","జ":"j","ఝ":"jh","ఞ":"ny","ట":"t","ఠ":"th","డ":"d","ఢ":"dh","ణ":"n","త":"t","థ":"th","ద":"d","ధ":"dh","న":"n","ప":"p","ఫ":"ph","బ":"b","భ":"bh","మ":"m","య":"y","ర":"r","ల":"l","వ":"v","శ":"sh","ష":"sh","స":"s","హ":"h","ళ":"l" },
+        vowels: { "అ":"a","ఆ":"aa","ఇ":"i","ఈ":"ee","ఉ":"u","ఊ":"oo","ఋ":"ri","ఎ":"e","ఏ":"e","ఐ":"ai","ఒ":"o","ఓ":"oo","ఔ":"au" },
+        matras: { "ా":"aa","ి":"i","ీ":"ee","ు":"u","ూ":"oo","ృ":"ri","ె":"e","ే":"e","ై":"ai","ొ":"o","ో":"oo","ౌ":"au" },
+        virama: "్", marks: { "ం":"n","ః":"h","।":".","॥":"." }
+      },
+      Marathi: {
+        consonants: { "क":"k","ख":"kh","ग":"g","घ":"gh","ङ":"ng","च":"ch","छ":"chh","ज":"j","झ":"jh","ञ":"ny","ट":"t","ठ":"th","ड":"d","ढ":"dh","ण":"n","त":"t","थ":"th","द":"d","ध":"dh","न":"n","प":"p","फ":"ph","ब":"b","भ":"bh","म":"m","य":"y","र":"r","ल":"l","व":"v","श":"sh","ष":"sh","स":"s","ह":"h","ळ":"l" },
+        vowels: { "अ":"a","आ":"aa","इ":"i","ई":"ee","उ":"u","ऊ":"oo","ऋ":"ri","ए":"e","ऐ":"ai","ओ":"o","औ":"au","ऑ":"o","ऍ":"ae" },
+        matras: { "ा":"aa","ि":"i","ी":"ee","ु":"u","ू":"oo","ृ":"ri","े":"e","ै":"ai","ो":"o","ौ":"au","ॉ":"o","ॅ":"e" },
+        virama: "्", marks: { "ं":"n","ः":"h","ँ":"n","़":"","।":".","॥":"." }
+      },
+      Bengali: {
+        consonants: { "ক":"k","খ":"kh","গ":"g","ঘ":"gh","ঙ":"ng","চ":"ch","ছ":"chh","জ":"j","ঝ":"jh","ঞ":"ny","ট":"t","ঠ":"th","ড":"d","ঢ":"dh","ণ":"n","ত":"t","থ":"th","দ":"d","ধ":"dh","ন":"n","প":"p","ফ":"ph","ব":"b","ভ":"bh","ম":"m","য":"y","য়":"y","র":"r","ল":"l","শ":"sh","ষ":"sh","স":"s","হ":"h" },
+        inherent: "o", vowels: { "অ":"a","আ":"aa","ই":"i","ঈ":"ee","উ":"u","ঊ":"oo","ঋ":"ri","এ":"e","ঐ":"oi","ও":"o","ঔ":"ou" },
+        matras: { "া":"aa","ি":"i","ী":"ee","ু":"u","ূ":"oo","ৃ":"ri","ে":"e","ৈ":"oi","ো":"o","ৌ":"ou" },
+        virama: "্", marks: { "ং":"ng","ঃ":"h","ঁ":"n","়":"","ড়":"r","ঢ়":"rh","ৰ":"r","ৱ":"w","।":".","॥":"." }
+      },
+      Gujarati: {
+        consonants: { "ક":"k","ખ":"kh","ગ":"g","ઘ":"gh","ઙ":"ng","ચ":"ch","છ":"chh","જ":"j","ઝ":"jh","ઞ":"ny","ટ":"t","ઠ":"th","ડ":"d","ઢ":"dh","ણ":"n","ત":"t","થ":"th","દ":"d","ધ":"dh","ન":"n","પ":"p","ફ":"ph","બ":"b","ભ":"bh","મ":"m","ય":"y","ર":"r","લ":"l","વ":"v","શ":"sh","ષ":"sh","સ":"s","હ":"h","ળ":"l" },
+        vowels: { "અ":"a","આ":"aa","ઇ":"i","ઈ":"ee","ઉ":"u","ઊ":"oo","ઋ":"ri","એ":"e","ઐ":"ai","ઓ":"o","ઔ":"au" },
+        matras: { "ા":"aa","િ":"i","ી":"ee","ુ":"u","ૂ":"oo","ૃ":"ri","ે":"e","ૈ":"ai","ો":"o","ૌ":"au","ૉ":"o" },
+        virama: "્", marks: { "ં":"n","ઃ":"h","ઁ":"n","઼":"","।":".","॥":"." }
+      }
+    };
+    let activeCallPlayback = null;
+
+    function romanizeIndicText(text, language) {
+      const script = speechTransliteration[language];
+      if (!script) return text;
+      const preparedText = language === "Bengali"
+        ? text.replace(/য\u09bc/g, "য়")
+        : text;
+      const characters = Array.from(preparedText.replace(/[\u093c\u09bc\u0afc]/g, ""));
+      let output = "";
+      for (let index = 0; index < characters.length; index += 1) {
+        const character = characters[index];
+        const nextCharacter = characters[index + 1];
+        if (script.consonants[character]) {
+          output += script.consonants[character];
+          if (script.matras[nextCharacter]) {
+            output += script.matras[nextCharacter];
+            index += 1;
+          } else if (nextCharacter === script.virama) {
+            index += 1;
+          } else {
+            output += script.inherent || "a";
+          }
+        } else if (script.vowels[character]) {
+          output += script.vowels[character];
+        } else if (Object.prototype.hasOwnProperty.call(script.marks, character)) {
+          output += script.marks[character];
+        } else if (character !== script.virama && !["\u200c", "\u200d"].includes(character)) {
+          output += character;
+        }
+      }
+      return output;
+    }
+
+    function finishCallPlayback(playback) {
+      if (activeCallPlayback !== playback) return;
+      activeCallPlayback = null;
+      if (!playback.button.isConnected) return;
+      playback.button.dataset.playing = "false";
+      playback.button.setAttribute("aria-label", "Play call recording");
+      playback.button.innerHTML = icon.play;
+      playback.card.querySelector(".waveform")?.classList.remove("playing");
+    }
+
+    function stopCallPlayback() {
+      const playback = activeCallPlayback;
+      if (!playback) return;
+      activeCallPlayback = null;
+      playback.abortController?.abort();
+      window.speechSynthesis?.cancel();
+      if (playback.audio) {
+        playback.audio.pause();
+        playback.audio.currentTime = 0;
+      }
+      if (playback.button.isConnected) {
+        playback.button.dataset.playing = "false";
+        playback.button.setAttribute("aria-label", "Play call recording");
+        playback.button.innerHTML = icon.play;
+        playback.card.querySelector(".waveform")?.classList.remove("playing");
+      }
+    }
+
+    function speakCallTranscript(call, playback) {
+      if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+        showToast("Spoken playback is unavailable in this browser.");
+        finishCallPlayback(playback);
+        return;
+      }
+
+      const transcript = patientTranscript(call);
+      const utterance = new SpeechSynthesisUtterance(transcript);
+      const requestedLanguage = speechLanguageCodes[call.language] || "en-IN";
+      const availableVoices = window.speechSynthesis.getVoices();
+      const languagePrefix = requestedLanguage.split("-")[0].toLowerCase();
+      const matchingVoice = availableVoices.find(voice =>
+        voice.lang.toLowerCase().startsWith(`${languagePrefix}-`)
+      );
+      const relatedHindiVoice = call.language === "Marathi"
+        ? availableVoices.find(voice => voice.lang.toLowerCase().startsWith("hi-"))
+        : null;
+      const fallbackVoice = availableVoices.find(voice => voice.default) || availableVoices[0];
+      const selectedVoice = matchingVoice || relatedHindiVoice || fallbackVoice;
+      const keepOriginalScript = Boolean(matchingVoice || relatedHindiVoice || call.language === "Hindi");
+      utterance.voice = selectedVoice || null;
+      utterance.lang = selectedVoice ? selectedVoice.lang : requestedLanguage;
+      utterance.text = keepOriginalScript
+        ? transcript
+        : romanizeIndicText(transcript, call.language);
+      utterance.volume = 1;
+      utterance.rate = 0.9;
+      utterance.onend = () => {
+        playback.utterance = null;
+        finishCallPlayback(playback);
+      };
+      utterance.onerror = () => {
+        playback.utterance = null;
+        if (activeCallPlayback === playback) {
+          showToast("The browser could not speak this patient's transcript.");
+          finishCallPlayback(playback);
+        }
+      };
+      playback.utterance = utterance;
+      window.speechSynthesis.resume();
+      window.speechSynthesis.speak(utterance);
+      if (selectedVoice && !matchingVoice) {
+        const pronunciation = keepOriginalScript ? "original script" : "phonetic spelling";
+        showToast(`No ${call.language} voice is installed; using ${selectedVoice.name} with ${pronunciation}.`);
+      }
+    }
+
+    function startAudioElement(audio, playback, onFailure) {
+      playback.audio = audio;
+      let failureHandled = false;
+      const handleFailure = () => {
+        if (failureHandled || activeCallPlayback !== playback) return;
+        failureHandled = true;
+        onFailure();
+      };
+      audio.onended = () => finishCallPlayback(playback);
+      audio.onerror = handleFailure;
+      try {
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(handleFailure);
+        }
+      } catch {
+        handleFailure();
+      }
+    }
+
+    async function playCallAudio(call, playback) {
+      if (playback.audio) {
+        startAudioElement(playback.audio, playback, () => {
+          showToast("The Twilio recording could not be played.");
+          finishCallPlayback(playback);
+        });
+        return;
+      }
+      if (!liveApiEnabled) {
+        speakCallTranscript(call, playback);
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ text: patientTranscript(call), language: call.language }),
+          signal: playback.abortController.signal
+        });
+        if (!response.ok) throw new Error(`TTS API returned HTTP ${response.status}`);
+        const data = await response.json();
+        if (typeof data.audio !== "string" || !data.audio) {
+          throw new Error("TTS API response did not contain audio.");
+        }
+        if (activeCallPlayback !== playback) return;
+        const audio = new Audio(`data:audio/wav;base64,${data.audio}`);
+        startAudioElement(audio, playback, () => {
+          console.warn("Sarvam audio playback failed; using browser speech.");
+          showToast("Sarvam audio could not be played; using browser speech instead.");
+          playback.audio = null;
+          speakCallTranscript(call, playback);
+        });
+      } catch (error) {
+        if (playback.abortController.signal.aborted || activeCallPlayback !== playback) return;
+        console.warn("Sarvam TTS is unavailable; using browser speech:", error);
+        showToast("Sarvam TTS is unavailable; using browser speech instead.");
+        speakCallTranscript(call, playback);
+      }
+    }
+
+    function validRecordingUrl(value) {
+      if (typeof value !== "string" || !value.trim()) return null;
+      try {
+        const url = new URL(value, window.location.href);
+        return ["https:", "http:"].includes(url.protocol) ? url.href : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function patientTranscript(call) {
+      return call.original_transcript ?? call.original ?? "";
+    }
+
+    function englishSummary(call) {
+      return call.english_summary ?? call.summary ?? "";
+    }
+
+    function renderCard(call) {
+      const transcript = patientTranscript(call);
+      const summary = englishSummary(call);
+      const toneStyles = {
+        green: "border-emerald-100 bg-emerald-50 text-emerald-700",
+        amber: "border-amber-200 bg-amber-50 text-amber-800",
+        blue: "border-blue-100 bg-blue-50 text-blue-700",
+        red: "border-red-200 bg-red-50 text-red-700"
+      };
+      const actions = {
+        transcript: '<button type="button" data-action="transcript" class="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100">View Transcript</button>',
+        reschedule: `<button type="button" data-action="reschedule" class="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100">${call.rescheduleRequested ? "AI Reschedule Requested" : "Reschedule"}</button>`,
+        checkIn: `<button type="button" data-action="checkIn" class="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100">${call.checkedIn ? "Checked In" : (call.checkInLabel || "Mark Checked In")}</button>`,
+        delivered: `<button type="button" data-action="delivered" class="rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100">${call.delivered ? "Delivered" : "Mark Delivered"}</button>`
+      };
+      return `
+        <article class="call-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300 hover:shadow-md sm:p-6" data-id="${call.id}">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-full border px-2.5 py-1 text-[10px] font-bold ${toneStyles[call.tone]}">${escapeHTML(call.label)}</span>
+            <span class="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-600">${escapeHTML(call.language)} <span class="mx-0.5 text-slate-400">→</span> English</span>
+            <span class="ml-auto text-[11px] font-medium text-slate-400">${escapeHTML(call.time)}</span>
+          </div>
+          <div class="mt-4 flex items-center justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">${escapeHTML(call.initials)}</span>
+              <div class="min-w-0">
+                <p class="truncate text-sm font-bold text-slate-800">${escapeHTML(call.name)}${call.age ? `, ${escapeHTML(call.age)}` : ""}</p>
+                <p class="mt-0.5 text-xs text-slate-500">${escapeHTML(call.phone)}</p>
+              </div>
+            </div>
+            <div class="flex shrink-0 items-center gap-2.5 rounded-xl bg-slate-50 px-2.5 py-2">
+              <button type="button" class="audio-toggle flex h-7 w-7 items-center justify-center rounded-full bg-white text-emerald-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-emerald-50" aria-label="Play call recording" data-playing="false">${icon.play}</button>
+              <div class="waveform flex h-6 items-center gap-[3px]" aria-label="Audio waveform">${makeWaveform()}</div>
+              <span class="text-[10px] font-semibold tabular-nums text-slate-500">${escapeHTML(call.duration)}</span>
+            </div>
+          </div>
+          ${validRecordingUrl(call.recording_url) ? `<audio class="call-recording hidden" preload="none" src="${escapeHTML(validRecordingUrl(call.recording_url))}"></audio>` : ""}
+          <div class="mt-5 space-y-3">
+            <div class="rounded-xl border border-slate-100 bg-slate-50/80 px-4 py-3">
+              <p class="mb-1.5 text-[9px] font-bold uppercase tracking-[.14em] text-slate-400">PATIENT SAID · ${escapeHTML(call.language)}</p>
+              <p class="whitespace-pre-wrap break-words text-[13px] leading-5 text-slate-700">${escapeHTML(transcript)}</p>
+            </div>
+            <div class="rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
+              <div class="mb-1.5 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[.14em] text-emerald-700">
+                <svg viewBox="0 0 20 20" fill="none" class="h-3.5 w-3.5" aria-hidden="true"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                ENGLISH SUMMARY &amp; AUTONOMOUS ACTION
+              </div>
+              <p class="whitespace-pre-wrap text-[13px] font-semibold leading-5 text-emerald-950">${escapeHTML(summary)}</p>
+              <p class="mt-1 text-[11px] font-medium text-emerald-800/75">${escapeHTML(call.detail)}</p>
+            </div>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            ${call.notification_status === "failed"
+              ? '<span class="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">⚠ Guardian notification failed</span>'
+              : call.notification_status === "pending"
+                ? '<span class="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">Guardian notification pending</span>'
+                : `<span class="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-800">
+                  <span>✓ Guardian Notified (WhatsApp/SMS)</span>
+                  <span class="border-l border-emerald-200 pl-2 font-semibold text-emerald-700">${escapeHTML(call.guardian)}</span>
+                </span>`}
+          <div class="mt-5 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-4">
+            ${call.actions.map(action => actions[action]).join("")}
+            <span class="ml-auto inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1.5 text-[10px] font-semibold text-slate-500">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>Completed autonomously by Voice AI
+            </span>
+          </div>
+        </article>`;
+    }
+
+    function filteredCalls() {
+      const query = searchTerm.trim().toLowerCase();
+      return calls.filter(call => {
+        const matchesCategory = activeCategory === "all" ||
+          (activeCategory === "appointment" && call.category === "appointment") ||
+          (activeCategory === "slotFull" && call.slotFull) ||
+          (activeCategory === "refill" && call.category === "refill") ||
+          (activeCategory === "urgent" && call.urgent);
+        const matchesLanguage = activeLanguage === "all" ||
+          (activeLanguage === "urgent" ? call.urgent : call.language === activeLanguage);
+        const searchable = [call.name, call.phone, call.guardian, call.language, patientTranscript(call), englishSummary(call), call.detail, call.label].join(" ").toLowerCase();
+        return matchesCategory && matchesLanguage && searchable.includes(query);
+      });
+    }
+
+    function updateCounts() {
+      const counts = {
+        all: calls.length,
+        appointment: calls.filter(call => call.category === "appointment").length,
+        slotFull: calls.filter(call => call.slotFull).length,
+        refill: calls.filter(call => call.category === "refill").length,
+        urgent: calls.filter(call => call.urgent).length
+      };
+      document.querySelectorAll("[data-count]").forEach(badge => {
+        badge.textContent = counts[badge.dataset.count];
+      });
+    }
+
+    function render() {
+      stopCallPlayback();
+      const visibleCalls = filteredCalls();
+      document.getElementById("call-grid").innerHTML = visibleCalls.map(renderCard).join("");
+      document.getElementById("visible-count").textContent = `(${visibleCalls.length})`;
+      document.getElementById("empty-state").classList.toggle("hidden", visibleCalls.length !== 0);
+      document.getElementById("call-grid").classList.toggle("hidden", visibleCalls.length === 0);
+      updateCounts();
+    }
+
+    function renderDoctorCards() {
+      document.getElementById("doctor-summary-grid").innerHTML = doctors.filter(doctor => doctor.activeToday).map(doctor => {
+        const full = doctor.booked >= doctor.capacity;
+        const progress = Math.min(100, Math.round((doctor.booked / doctor.capacity) * 100));
+        const selected = selectedDoctor === doctor.id;
+        const progressColor = full ? "bg-amber-500" : "bg-emerald-500";
+        const cardBorder = selected ? "border-emerald-400 ring-2 ring-emerald-50" : "border-slate-200 hover:border-emerald-200";
+        return `
+          <button type="button" data-doctor-filter="${doctor.id}" aria-pressed="${selected}" class="rounded-2xl border ${cardBorder} bg-white p-5 text-left shadow-sm transition hover:shadow-md focus:outline-none focus:ring-4 focus:ring-emerald-50">
+            <div class="flex items-start justify-between gap-3">
+              <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0M19 8h3m-1.5-1.5v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              </span>
+              ${full ? '<span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-extrabold tracking-[.12em] text-amber-800">FULL</span>' : '<span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">Taking bookings</span>'}
+            </div>
+            <h3 class="mt-4 text-base font-bold text-slate-900">${escapeHTML(doctor.name)}</h3>
+            <p class="mt-1 text-xs font-medium text-slate-500">${escapeHTML(doctor.department)}</p>
+            <div class="mt-5 flex items-baseline justify-between gap-2">
+              <p class="text-sm font-bold text-slate-800">${doctor.booked} / ${doctor.capacity} <span class="font-medium text-slate-500">Booked</span></p>
+              <p class="text-[11px] font-semibold ${full ? "text-amber-800" : "text-emerald-700"}">${full ? `Next slot: ${escapeHTML(doctor.nextSlot)}` : `${doctor.capacity - doctor.booked} ${doctor.capacity - doctor.booked === 1 ? "slot" : "slots"} left`}</p>
+            </div>
+            <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="${escapeHTML(doctor.name)} appointments booked" aria-valuenow="${doctor.booked}" aria-valuemin="0" aria-valuemax="${doctor.capacity}">
+              <div class="h-full rounded-full ${progressColor} transition-all" style="width:${progress}%"></div>
+            </div>
+          </button>`;
+      }).join("");
+    }
+
+    function renderDoctorFilters() {
+      const allSelected = selectedDoctor === "all";
+      const pills = [{
+        id: "all", name: "All Doctors", active: allSelected
+      }, ...doctors.map(doctor => ({
+        id: doctor.id, name: doctor.shortName, active: selectedDoctor === doctor.id
+      }))];
+      document.getElementById("doctor-filter-pills").innerHTML = pills.map(pill => `
+        <button type="button" data-doctor-filter="${pill.id}" aria-pressed="${pill.active}" class="rounded-full border px-3 py-2 text-xs font-semibold transition ${pill.active ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}">${escapeHTML(pill.name)}</button>
+      `).join("");
+    }
+
+    function timeValue(time) {
+      const match = time.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+      if (!match) return Number.MAX_SAFE_INTEGER;
+      let hour = Number(match[1]) % 12;
+      if (match[3].toUpperCase() === "PM") hour += 12;
+      return hour * 60 + Number(match[2]);
+    }
+
+    function renderBookingRows() {
+      const visibleBookings = bookings
+        .filter(booking => selectedDoctor === "all" || booking.doctorId === selectedDoctor)
+        .sort((a, b) => {
+          const dateOrder = (a.date === "Today" ? 0 : 1) - (b.date === "Today" ? 0 : 1);
+          if (dateOrder !== 0) return dateOrder;
+          return timeValue(a.time) - timeValue(b.time);
+        });
+      const rows = visibleBookings.map(booking => {
+        const doctor = doctors.find(item => item.id === booking.doctorId);
+        const statusStyle = booking.status === "Completed"
+          ? "border-slate-200 bg-slate-50 text-slate-600"
+          : booking.status === "Checked In"
+            ? "border-emerald-100 bg-emerald-50 text-emerald-800"
+            : "border-blue-100 bg-blue-50 text-blue-700";
+        return `
+          <tr class="align-top transition hover:bg-slate-50/70">
+            <td class="whitespace-nowrap px-5 py-4">
+              <p class="text-sm font-bold text-slate-800">${escapeHTML(booking.time)}</p>
+              <p class="mt-1 text-[10px] font-semibold uppercase tracking-wide ${booking.date === "Tomorrow" ? "text-amber-700" : "text-slate-400"}">${escapeHTML(booking.date)}</p>
+            </td>
+            <td class="px-5 py-4">
+              <p class="whitespace-nowrap text-sm font-bold text-slate-800">${escapeHTML(booking.name)}, ${booking.age || "—"}</p>
+              <p class="mt-1 text-[11px] text-slate-400">Voice caller</p>
+            </td>
+            <td class="whitespace-nowrap px-5 py-4 text-xs font-semibold text-slate-700">${escapeHTML(doctor ? doctor.name : "—")}</td>
+            <td class="px-5 py-4"><span class="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600">${escapeHTML(booking.language)}</span></td>
+            <td class="max-w-[230px] px-5 py-4 text-xs leading-5 text-slate-600">${escapeHTML(booking.reason)}</td>
+            <td class="px-5 py-4">
+              <div class="flex min-w-[145px] flex-col items-start gap-1.5">
+                <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">✓ Voice AI Booked</span>
+                <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">✓ Guardian Notified</span>
+              </div>
+            </td>
+            <td class="whitespace-nowrap px-5 py-4">
+              <button type="button" data-booking-status="${escapeHTML(booking.id)}" aria-label="Change visit status for ${escapeHTML(booking.name)}" class="rounded-full border px-3 py-1.5 text-[11px] font-bold transition hover:brightness-95 ${statusStyle}">${escapeHTML(booking.status)}</button>
+            </td>
+          </tr>`;
+      }).join("");
+      document.getElementById("booking-rows").innerHTML = rows;
+      document.getElementById("roster-empty-state").classList.toggle("hidden", visibleBookings.length !== 0);
+      document.getElementById("roster-title").textContent = selectedDoctor === "all"
+        ? `All Doctors · ${visibleBookings.length} appointments`
+        : `${doctors.find(doctor => doctor.id === selectedDoctor).name} · ${visibleBookings.length} appointments`;
+      const activeToday = doctors.filter(doctor => doctor.activeToday);
+      const todayTotal = activeToday.reduce((total, doctor) => total + doctor.booked, 0);
+      document.getElementById("schedule-total-label").textContent = `${todayTotal} appointments today`;
+      document.querySelectorAll(".doctor-count-badge").forEach(badge => {
+        badge.textContent = `${activeToday.length} Doctors`;
+      });
+    }
+
+    function renderDoctorRoster() {
+      renderDoctorCards();
+      renderDoctorFilters();
+      renderBookingRows();
+    }
+
+    function setDoctorFilter(doctorId) {
+      selectedDoctor = doctorId;
+      renderDoctorRoster();
+    }
+
+    function formatReminderTime(value) {
+      const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value || "");
+      if (!match) return value || "—";
+      const hour = Number(match[1]);
+      return `${hour % 12 || 12}:${match[2]} ${hour >= 12 ? "PM" : "AM"}`;
+    }
+
+    function renderReminders() {
+      const rows = medicationReminders.map(reminder => {
+        const statusStyles = {
+          Scheduled: "border-slate-200 bg-slate-50 text-slate-700",
+          Taken: "border-emerald-100 bg-emerald-50 text-emerald-800",
+          Missed: "border-red-100 bg-red-50 text-red-700",
+          "Refill Needed": "border-amber-200 bg-amber-50 text-amber-800",
+          "Calling...": "border-blue-100 bg-blue-50 text-blue-800",
+          "Incoming Call": "border-violet-100 bg-violet-50 text-violet-800",
+          "Call Failed": "border-red-200 bg-red-50 text-red-800",
+          "No Response": "border-slate-200 bg-slate-50 text-slate-600"
+        };
+        const statusLabels = {
+          Scheduled: "Scheduled",
+          Taken: "✓ Taken",
+          Missed: "⚠ Missed",
+          "Refill Needed": "Refill Needed",
+          "Calling...": "Calling...",
+          "Incoming Call": "Incoming Call",
+          "Call Failed": "Call Failed",
+          "No Response": "No Response"
+        };
+        const statusStyle = statusStyles[reminder.status] || statusStyles.Scheduled;
+        const statusLabel = statusLabels[reminder.status] || "Scheduled";
+        return `
+          <tr>
+            <td class="px-5 py-4">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold text-slate-800">${escapeHTML(reminder.patient_name)}</span>
+                ${reminder.demo ? '<span class="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-bold text-slate-500">Demo</span>' : ""}
+              </div>
+              <p class="mt-1 text-[11px] text-slate-500">${escapeHTML(reminder.phone)}</p>
+            </td>
+            <td class="max-w-[260px] px-5 py-4 text-xs leading-5 text-slate-700">${escapeHTML(reminder.medicine)}</td>
+            <td class="whitespace-nowrap px-5 py-4">
+              <span class="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-600">${escapeHTML(reminder.language)}</span>
+              <p class="mt-1.5 text-xs font-semibold text-slate-700">${escapeHTML(formatReminderTime(reminder.time))}</p>
+            </td>
+            <td class="px-5 py-4 text-xs text-slate-600">${escapeHTML(reminder.guardian_phone)}</td>
+            <td class="whitespace-nowrap px-5 py-4">
+              <span class="inline-flex rounded-full border px-2.5 py-1 text-[10px] font-bold ${statusStyle}">${statusLabel}</span>
+              ${reminder.scheduler_log ? `<p class="mt-1 max-w-[190px] whitespace-normal text-[9px] leading-4 text-slate-500">${escapeHTML(reminder.scheduler_log)}</p>` : ""}
+              ${reminder.last_call_mode === "simulated" ? '<p class="mt-1 text-[9px] font-semibold text-amber-700">Simulation only · configure Vapi for real calls</p>' : ""}
+              ${reminder.last_call_error ? `<p class="mt-1 text-[9px] font-semibold text-red-700">${escapeHTML(reminder.last_call_error)}</p>` : ""}
+              ${reminder.guardian_notification_status === "sent" ? '<p class="mt-1 text-[10px] font-semibold text-emerald-700">Guardian notified</p>' : ""}
+              ${reminder.guardian_notification_status === "failed" ? '<p class="mt-1 text-[10px] font-semibold text-red-700">Guardian SMS failed</p>' : ""}
+            </td>
+            <td class="whitespace-nowrap px-5 py-4">
+              <button type="button" data-reminder-call="${escapeHTML(reminder.id)}" class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-50 disabled:cursor-wait disabled:opacity-60">
+                <svg viewBox="0 0 20 20" fill="none" class="h-3.5 w-3.5" aria-hidden="true"><path d="M5 4.5c0-.8.7-1.5 1.5-1.5h2.1c.7 0 1.3.5 1.5 1.2l.7 2.8c.2.7-.1 1.4-.7 1.8L8.7 10a14.6 14.6 0 0 0 5.3 5.3l1.2-1.4c.4-.6 1.1-.9 1.8-.7l2.8.7c.7.2 1.2.8 1.2 1.5v2.1c0 .8-.7 1.5-1.5 1.5h-1C10.5 19 5 13.5 5 6V4.5Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                ${reminder.browser_fallback_pending ? "Resume Call" : "Call Now"}
+              </button>
+            </td>
+          </tr>`;
+      }).join("");
+      document.getElementById("reminder-rows").innerHTML = rows;
+      document.getElementById("reminders-empty-state").classList.toggle("hidden", medicationReminders.length > 0);
+      document.getElementById("reminder-summary").textContent = `${medicationReminders.length} reminder${medicationReminders.length === 1 ? "" : "s"}`;
+      document.getElementById("reminder-count-badge").textContent = String(medicationReminders.length);
+    }
+
+    const apiBookingIds = new Set();
+    const simulatedTodayBookings = {};
+    const liveApiEnabled = ["http:", "https:"].includes(window.location.protocol);
+    let apiPollingWarningShown = false;
+
+    function mapApiCall(record) {
+      return {
+        id: `api-${record.id}`,
+        category: record.category || "urgent",
+        label: record.label || "Voice AI processed call",
+        tone: record.tone || "green",
+        language: record.language || "Hindi",
+        name: record.name || "Unknown caller",
+        age: record.age,
+        initials: record.initials || "VC",
+        phone: record.phone || "Phone caller",
+        guardian: record.guardian || "Guardian",
+        recording_url: record.recording_url || null,
+        time: record.time || "Just now",
+        duration: record.duration || "0:15",
+        slotFull: Boolean(record.slotFull),
+        urgent: Boolean(record.urgent),
+        original: record.original_transcript ?? record.original ?? "",
+        original_transcript: record.original_transcript ?? record.original ?? "",
+        summary: record.english_summary ?? record.summary ?? "",
+        english_summary: record.english_summary ?? record.summary ?? "",
+        detail: record.detail || "",
+        actions: Array.isArray(record.actions) ? record.actions : ["transcript"],
+        doctorId: record.doctorId || null,
+        appointmentDay: record.appointmentDay || null,
+        appointmentTime: record.appointmentTime || null,
+        chiefComplaint: record.chiefComplaint || "Voice consultation",
+        notification_status: record.notification_status || "pending"
+      };
+    }
+
+    function syncLiveDoctorSlots(slotData) {
+      if (!slotData || typeof slotData !== "object") return false;
+      let changed = false;
+      doctors.forEach(doctor => {
+        const liveSlot = Object.values(slotData).find(slot => slot.id === doctor.id);
+        if (!liveSlot) return;
+        const booked = Number(liveSlot.booked) + (simulatedTodayBookings[doctor.id] || 0);
+        if (Number.isFinite(booked) && doctor.booked !== booked) {
+          doctor.booked = booked;
+          changed = true;
+        }
+        const capacity = Number(liveSlot.capacity);
+        if (Number.isFinite(capacity) && doctor.capacity !== capacity) {
+          doctor.capacity = capacity;
+          changed = true;
+        }
+        if (liveSlot.next_slot && doctor.nextSlot !== String(liveSlot.next_slot)) {
+          doctor.nextSlot = String(liveSlot.next_slot);
+          changed = true;
+        }
+        if (typeof liveSlot.active_today === "boolean" && doctor.activeToday !== liveSlot.active_today) {
+          doctor.activeToday = liveSlot.active_today;
+          changed = true;
+        }
+      });
+      return changed;
+    }
+
+    async function pollLiveCalls() {
+      if (!liveApiEnabled) return;
+      try {
+        const response = await fetch("/api/calls", { headers: { Accept: "application/json" } });
+        if (!response.ok) throw new Error(`Calls API returned HTTP ${response.status}`);
+        const data = await response.json();
+        if (!Array.isArray(data.calls)) throw new Error("Calls API response is missing its calls list.");
+        let changed = false;
+        let remindersChanged = false;
+        if (Array.isArray(data.medication_reminders)) {
+          const localReminders = medicationReminders.filter(reminder => reminder.local);
+          const serverReminders = data.medication_reminders;
+          if (JSON.stringify(serverReminders) !== JSON.stringify(medicationReminders.filter(reminder => !reminder.local))) {
+            changed = true;
+            remindersChanged = true;
+          }
+          medicationReminders = [...serverReminders, ...localReminders];
+          serverReminders.forEach(reminder => {
+            if (!reminder.browser_fallback_pending) {
+              dismissedBrowserReminderIds.delete(String(reminder.id));
+            }
+          });
+          const pendingBrowserCall = serverReminders.find(reminder =>
+            reminder.browser_fallback_pending
+            && !dismissedBrowserReminderIds.has(String(reminder.id))
+            && activeBrowserReminderId === null
+          );
+          if (pendingBrowserCall) void openBrowserReminderCall(pendingBrowserCall);
+        }
+
+        data.calls.forEach(record => {
+          if (!record || record.id === undefined || record.id === null) return;
+          const adapted = mapApiCall(record);
+          const existing = calls.find(call => call.id === adapted.id);
+          if (existing) {
+            if (Object.keys(adapted).some(key => existing[key] !== adapted[key])) changed = true;
+            Object.assign(existing, adapted);
+          } else {
+            calls.unshift(adapted);
+            changed = true;
+          }
+
+          if (adapted.category === "appointment" && adapted.doctorId && adapted.appointmentDay && adapted.appointmentTime) {
+            const bookingId = String(record.id);
+            if (!apiBookingIds.has(bookingId)) {
+              bookings.push({
+                id: `api-${bookingId}`,
+                doctorId: adapted.doctorId,
+                date: adapted.appointmentDay,
+                time: adapted.appointmentTime,
+                name: adapted.name,
+                age: adapted.age,
+                language: adapted.language,
+                reason: adapted.chiefComplaint,
+                status: "Scheduled"
+              });
+              apiBookingIds.add(bookingId);
+              changed = true;
+            }
+          }
+        });
+
+        changed = syncLiveDoctorSlots(data.doctor_slots) || changed;
+        apiPollingWarningShown = false;
+        if (changed) {
+          render();
+          if (activeView === "schedules") renderDoctorRoster();
+        }
+        if (remindersChanged) renderReminders();
+      } catch (error) {
+        if (!apiPollingWarningShown) {
+          console.warn("Live Sahaaya API polling is unavailable:", error);
+          apiPollingWarningShown = true;
+        }
+      }
+    }
+
+    function setView(view) {
+      activeView = view;
+      document.getElementById("call-feed-view").classList.toggle("hidden", view !== "calls");
+      document.getElementById("doctor-schedules-view").classList.toggle("hidden", view !== "schedules");
+      document.getElementById("interpreter-view").classList.toggle("hidden", view !== "interpreter");
+      document.getElementById("reminders-view").classList.toggle("hidden", view !== "reminders");
+      document.querySelectorAll(".nav-item").forEach(button => {
+        const active = view === "calls" && button.dataset.category === activeCategory;
+        button.classList.toggle("active", active);
+        button.classList.toggle("bg-emerald-50", active);
+        button.classList.toggle("text-emerald-800", active);
+        button.classList.toggle("font-semibold", active);
+        button.classList.toggle("text-slate-600", !active);
+        const badge = button.querySelector(".count-badge");
+        if (badge) {
+          const fixedTone = button.dataset.category === "urgent"
+            ? "bg-red-100 text-red-700"
+            : button.dataset.category === "slotFull"
+              ? "bg-amber-100 text-amber-800"
+              : active ? "bg-white text-emerald-700" : "bg-slate-100 text-slate-500";
+          badge.className = `count-badge rounded-full px-2 py-0.5 text-[11px] font-semibold ${fixedTone}`;
+        }
+      });
+      document.querySelectorAll(".view-nav-item").forEach(button => {
+        const active = view === button.dataset.view;
+        button.classList.toggle("bg-emerald-50", active);
+        button.classList.toggle("text-emerald-800", active);
+        button.classList.toggle("font-semibold", active);
+        button.classList.toggle("text-slate-600", !active);
+        const badge = button.querySelector(".doctor-count-badge");
+        if (badge) badge.className = `doctor-count-badge rounded-full px-2 py-0.5 text-[10px] font-semibold ${active ? "bg-white text-emerald-700" : "bg-slate-100 text-slate-600"}`;
+      });
+      if (view === "schedules") renderDoctorRoster();
+      if (view === "reminders") renderReminders();
+    }
+
+    function selectedInterpreterPatient() {
+      return interpreterPatients[document.getElementById("interpreter-patient").value];
+    }
+
+    function renderInterpreterPatient() {
+      const patient = selectedInterpreterPatient();
+      document.getElementById("interpreter-patient-name").textContent = `${patient.name}, ${patient.age}`;
+      document.getElementById("interpreter-pair-label").textContent = `${patient.nativeLabel} ↔ English`;
+      document.getElementById("interpreter-guardian").textContent = `Guardian: ${patient.guardian}`;
+    }
+
+    function setInterpreterStatus(label, live) {
+      document.getElementById("interpreter-status").innerHTML = `
+        <span class="relative flex h-2 w-2">
+          ${live ? '<span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60"></span>' : ""}
+          <span class="relative inline-flex h-2 w-2 rounded-full ${live ? "bg-emerald-500" : "bg-slate-400"}"></span>
+        </span>${escapeHTML(label)}`;
+      document.getElementById("interpreter-status").className = `inline-flex w-fit items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold ${live ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`;
+    }
+
+    function setInterpreterButton(isRunning) {
+      const button = document.getElementById("start-translation");
+      button.innerHTML = isRunning
+        ? '<svg viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/></svg><span>Pause Live Voice Translation</span>'
+        : '<svg viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true"><rect x="8" y="3" width="8" height="13" rx="4" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-4 0h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Start Live Voice Translation</span>';
+      button.setAttribute("aria-pressed", String(isRunning));
+    }
+
+    function resetInterpreterSession() {
+      if (interpreterInterval !== null) {
+        window.clearInterval(interpreterInterval);
+        interpreterInterval = null;
+      }
+      interpreterExchangeIndex = 0;
+      consultationEnded = false;
+      document.getElementById("interpreter-feed").innerHTML = `
+        <div id="interpreter-empty-state" class="flex min-h-[180px] flex-col items-center justify-center text-center">
+          <span class="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+            <svg viewBox="0 0 24 24" fill="none" class="h-6 w-6" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2m3-8V3m-2 2h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <p class="mt-3 text-sm font-semibold text-slate-700">Your translated conversation will appear here</p>
+          <p class="mt-1 max-w-sm text-xs leading-5 text-slate-500">Start the demo to see patient speech translated to English and the doctor’s reply spoken back in the patient’s language.</p>
+        </div>`;
+      document.getElementById("guardian-summary").classList.add("hidden");
+      setInterpreterButton(false);
+      setInterpreterStatus("Ready to start", false);
+    }
+
+    function appendInterpreterExchange() {
+      const patient = selectedInterpreterPatient();
+      const exchange = patient.exchanges[interpreterExchangeIndex % patient.exchanges.length];
+      interpreterExchangeIndex += 1;
+      const exchangeNumber = interpreterExchangeIndex;
+      const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      const exchangeMarkup = `
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2" aria-label="Translated exchange ${exchangeNumber}">
+          <article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500">Patient · ${escapeHTML(patient.language)}</span>
+              <span class="text-[10px] text-slate-400">${escapeHTML(time)}</span>
+            </div>
+            <p class="rounded-xl bg-slate-50 px-3 py-3 text-sm leading-6 text-slate-800">${escapeHTML(exchange.patient)}</p>
+            <div class="mt-3 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.1em] text-emerald-700">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>English for doctor
+            </div>
+            <p class="mt-1.5 text-sm leading-6 text-emerald-950">${escapeHTML(exchange.english)}</p>
+          </article>
+          <article class="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4 shadow-sm">
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-[.12em] text-emerald-800">Doctor · English</span>
+              <span class="text-[10px] text-emerald-700/70">${escapeHTML(time)}</span>
+            </div>
+            <p class="rounded-xl border border-emerald-100 bg-white/80 px-3 py-3 text-sm leading-6 text-slate-800">${escapeHTML(exchange.doctor)}</p>
+            <div class="mt-3 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.1em] text-emerald-700">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>${escapeHTML(patient.language)} for patient
+            </div>
+            <p class="mt-1.5 text-sm leading-6 text-emerald-950">${escapeHTML(exchange.regional)}</p>
+          </article>
+        </div>`;
+      const emptyState = document.getElementById("interpreter-empty-state");
+      if (emptyState) emptyState.remove();
+      document.getElementById("interpreter-feed").insertAdjacentHTML("beforeend", exchangeMarkup);
+      const feed = document.getElementById("interpreter-feed");
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function showToast(message) {
+      const toast = document.createElement("div");
+      toast.className = "toast-in pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-slate-700 shadow-lg";
+      toast.innerHTML = `<span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">${icon.check}</span><span>${escapeHTML(message)}</span>`;
+      document.getElementById("toast-region").appendChild(toast);
+      window.setTimeout(() => toast.remove(), 3200);
+    }
+
+    function stopBrowserReminderAudio() {
+      if (browserReminderAudio) {
+        browserReminderAudio.pause();
+        browserReminderAudio = null;
+      }
+    }
+
+    function stopBrowserReminderVoiceReply() {
+      if (browserReminderRecorder) {
+        browserReminderRecorder.ondataavailable = null;
+        browserReminderRecorder.onstop = null;
+        if (browserReminderRecorder.state !== "inactive") browserReminderRecorder.stop();
+        browserReminderRecorder = null;
+      }
+      if (browserReminderStream) {
+        browserReminderStream.getTracks().forEach(track => track.stop());
+        browserReminderStream = null;
+      }
+      browserReminderChunks = [];
+      const button = document.getElementById("listen-incoming-reminder");
+      button.textContent = "Speak your reply";
+      button.setAttribute("aria-pressed", "false");
+    }
+
+    function stopBrowserReminderRecognition() {
+      if (browserReminderRecognition) {
+        const recognition = browserReminderRecognition;
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        browserReminderRecognition = null;
+        try {
+          recognition.stop();
+        } catch (error) {
+          if (error.name !== "InvalidStateError") console.warn("Could not stop reminder speech recognition:", error);
+        }
+      }
+    }
+
+    async function openBrowserReminderCall(reminder) {
+      const reminderId = String(reminder.id);
+      if (activeBrowserReminderId !== null) return;
+      activeBrowserReminderId = reminderId;
+      dismissedBrowserReminderIds.delete(reminderId);
+      stopBrowserReminderAudio();
+      stopBrowserReminderRecognition();
+
+      document.getElementById("incoming-reminder-patient").textContent = reminder.patient_name;
+      document.getElementById("incoming-reminder-medicine").textContent = `${reminder.medicine} · ${formatReminderTime(reminder.time)}`;
+      document.getElementById("incoming-reminder-script").textContent = "";
+      document.getElementById("incoming-reminder-status").textContent = "Preparing the Gemini translation and Sarvam voice…";
+      document.getElementById("play-incoming-reminder").disabled = true;
+      document.getElementById("listen-incoming-reminder").disabled =
+        typeof MediaRecorder !== "function" || !navigator.mediaDevices?.getUserMedia;
+      const dialog = document.getElementById("incoming-reminder-dialog");
+      if (!dialog.open) dialog.showModal();
+
+      try {
+        const response = await fetch(`/api/reminders/${encodeURIComponent(reminderId)}/browser-call`, {
+          method: "POST",
+          headers: { Accept: "application/json" }
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || `Reminder voice API returned HTTP ${response.status}.`);
+        if (activeBrowserReminderId !== reminderId) return;
+        if (typeof data.text !== "string" || typeof data.audio !== "string" || !data.audio) {
+          throw new Error("Reminder voice response did not include translated audio.");
+        }
+        document.getElementById("incoming-reminder-script").textContent = data.text;
+        document.getElementById("play-incoming-reminder").disabled = false;
+        browserReminderAudio = new Audio(`data:audio/wav;base64,${data.audio}`);
+        try {
+          await browserReminderAudio.play();
+          document.getElementById("incoming-reminder-status").textContent = "Playing reminder · click or say Taken or Missed to record the response.";
+        } catch {
+          document.getElementById("incoming-reminder-status").textContent = "Click Play reminder to hear the translated message, then click or say Taken or Missed.";
+        }
+      } catch (error) {
+        if (activeBrowserReminderId !== reminderId) return;
+        document.getElementById("incoming-reminder-status").textContent = `${error.message} You can still record Taken or Missed below.`;
+        showToast(error.message || "Could not prepare the translated reminder.");
+      }
+    }
+
+    async function toggleBrowserReminderVoiceReply() {
+      const button = document.getElementById("listen-incoming-reminder");
+      if (browserReminderRecorder) {
+        button.disabled = true;
+        button.textContent = "Sending reply…";
+        browserReminderRecorder.stop();
+        return;
+      }
+      if (!activeBrowserReminderId) return;
+      if (typeof MediaRecorder !== "function" || !navigator.mediaDevices?.getUserMedia) {
+        document.getElementById("incoming-reminder-status").textContent =
+          "Microphone recording is not available in this browser. Use Taken or Missed below.";
+        return;
+      }
+
+      try {
+        browserReminderStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]
+          .find(type => MediaRecorder.isTypeSupported(type));
+        browserReminderRecorder = new MediaRecorder(
+          browserReminderStream,
+          mimeType ? { mimeType } : undefined
+        );
+        browserReminderChunks = [];
+        browserReminderRecorder.ondataavailable = event => {
+          if (event.data.size) browserReminderChunks.push(event.data);
+        };
+        const reminderId = activeBrowserReminderId;
+        browserReminderRecorder.onstop = () => {
+          const blob = new Blob(browserReminderChunks, {
+            type: browserReminderRecorder?.mimeType || "audio/webm"
+          });
+          browserReminderStream?.getTracks().forEach(track => track.stop());
+          browserReminderStream = null;
+          browserReminderRecorder = null;
+          browserReminderChunks = [];
+          button.disabled = true;
+          button.textContent = "Transcribing…";
+          void submitBrowserReminderVoiceReply(reminderId, blob);
+        };
+        browserReminderRecorder.start();
+        button.textContent = "Stop and send";
+        button.setAttribute("aria-pressed", "true");
+        document.getElementById("incoming-reminder-status").textContent =
+          "Listening… say Taken, Missed, or that you need a refill. Tap Stop and send when finished.";
+      } catch (error) {
+        stopBrowserReminderVoiceReply();
+        document.getElementById("incoming-reminder-status").textContent =
+          error.message || "Could not start microphone recording.";
+      }
+    }
+
+    async function submitBrowserReminderVoiceReply(reminderId, blob) {
+      if (!blob.size) {
+        document.getElementById("incoming-reminder-status").textContent = "No audio was recorded. Please try again.";
+        const button = document.getElementById("listen-incoming-reminder");
+        button.disabled = false;
+        button.textContent = "Speak your reply";
+        return;
+      }
+      const extension = blob.type.includes("mp4") ? "mp4" : blob.type.includes("wav") ? "wav" : "webm";
+      const formData = new FormData();
+      formData.append("file", blob, `reminder-reply.${extension}`);
+      document.getElementById("incoming-reminder-status").textContent = "Transcribing and recording your response…";
+      try {
+        const response = await fetch(`/api/reminders/${encodeURIComponent(reminderId)}/voice-reply`, {
+          method: "POST",
+          headers: { Accept: "application/json" },
+          body: formData
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || `Voice reply API returned HTTP ${response.status}.`);
+        const index = medicationReminders.findIndex(item => String(item.id) === reminderId);
+        if (index >= 0 && data.reminder) medicationReminders[index] = data.reminder;
+        renderReminders();
+        document.getElementById("incoming-reminder-status").textContent =
+          `${data.transcript} · ${data.message}`;
+        activeBrowserReminderId = null;
+        dismissedBrowserReminderIds.add(reminderId);
+        const dialog = document.getElementById("incoming-reminder-dialog");
+        if (dialog.open) dialog.close();
+        showToast(data.message || `Response recorded: ${data.status}.`);
+        void pollLiveCalls();
+      } catch (error) {
+        document.getElementById("incoming-reminder-status").textContent =
+          error.message || "Could not record the voice response.";
+        showToast(error.message || "Could not record the voice response.");
+      } finally {
+        const button = document.getElementById("listen-incoming-reminder");
+        button.disabled = false;
+        button.textContent = "Speak your reply";
+        button.setAttribute("aria-pressed", "false");
+      }
+    }
+
+    function spokenReminderResponse(transcript) {
+      const words = transcript.toLocaleLowerCase();
+      if (/\b(missed|forgot|not taken|didn't take|did not take|haven't taken)\b/.test(words)
+        || words.includes("नहीं") || words.includes("भूल") || words.includes("छूट")
+        || words.includes("ಮರೆತ") || words.includes("ತೆಗೆದುಕೊಳ್ಳಲಿಲ್ಲ")
+        || words.includes("ತೆಗೆದುಕೊಂಡಿಲ್ಲ")) return "Missed";
+      if (/\b(taken|took it|i took)\b/.test(words)
+        || words.includes("ले ली") || words.includes("ले लिया") || words.includes("खा ली")
+        || words.includes("ತೆಗೆದುಕೊಂಡ")) return "Taken";
+      return null;
+    }
+
+    async function submitBrowserReminderResponse(status) {
+      const reminderId = activeBrowserReminderId;
+      if (!reminderId) return;
+      stopBrowserReminderRecognition();
+      stopBrowserReminderAudio();
+      document.querySelectorAll("[data-reminder-response]").forEach(button => { button.disabled = true; });
+      document.getElementById("listen-incoming-reminder").disabled = true;
+      document.getElementById("incoming-reminder-status").textContent = "Recording response…";
+      try {
+        const response = await fetch(`/api/reminders/${encodeURIComponent(reminderId)}/response`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ status })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (data.reminder) {
+          const index = medicationReminders.findIndex(item => String(item.id) === reminderId);
+          if (index >= 0) medicationReminders[index] = data.reminder;
+          renderReminders();
+        }
+        if (!response.ok && !data.reminder) {
+          throw new Error(data.detail || `Reminder response API returned HTTP ${response.status}.`);
+        }
+        const dialog = document.getElementById("incoming-reminder-dialog");
+        activeBrowserReminderId = null;
+        dismissedBrowserReminderIds.add(reminderId);
+        if (dialog.open) dialog.close();
+        showToast(response.ok ? data.message : data.detail);
+        if (!response.ok) {
+          document.getElementById("incoming-reminder-status").textContent = data.detail;
+        }
+        void pollLiveCalls();
+      } catch (error) {
+        document.getElementById("incoming-reminder-status").textContent = error.message || "Could not record the response.";
+        showToast(error.message || "Could not record the response.");
+      } finally {
+        document.querySelectorAll("[data-reminder-response]").forEach(button => { button.disabled = false; });
+        document.getElementById("listen-incoming-reminder").disabled =
+          typeof MediaRecorder !== "function" || !navigator.mediaDevices?.getUserMedia;
+      }
+    }
+
+    function setCategory(category) {
+      activeCategory = category;
+      setView("calls");
+      render();
+    }
+
+    document.addEventListener("click", event => {
+      const viewButton = event.target.closest("#sidebar-nav [data-view], #mobile-category-nav [data-view]");
+      if (viewButton) {
+        setView(viewButton.dataset.view);
+        return;
+      }
+      const categoryButton = event.target.closest("#sidebar-nav [data-category], #mobile-category-nav [data-category]");
+      if (categoryButton) setCategory(categoryButton.dataset.category);
+    });
+
+    document.getElementById("doctor-summary-grid").addEventListener("click", event => {
+      const card = event.target.closest("[data-doctor-filter]");
+      if (card) setDoctorFilter(card.dataset.doctorFilter);
+    });
+    document.getElementById("doctor-filter-pills").addEventListener("click", event => {
+      const pill = event.target.closest("[data-doctor-filter]");
+      if (pill) setDoctorFilter(pill.dataset.doctorFilter);
+    });
+    document.getElementById("booking-rows").addEventListener("click", event => {
+      const button = event.target.closest("[data-booking-status]");
+      if (!button) return;
+      const booking = bookings.find(item => item.id === button.dataset.bookingStatus);
+      if (!booking) return;
+      const statuses = ["Scheduled", "Checked In", "Completed"];
+      booking.status = statuses[(statuses.indexOf(booking.status) + 1) % statuses.length];
+      renderDoctorRoster();
+    });
+
+    document.getElementById("language-filters").addEventListener("click", event => {
+      const button = event.target.closest("[data-language]");
+      if (!button) return;
+      activeLanguage = button.dataset.language;
+      document.querySelectorAll(".language-pill").forEach(pill => {
+        const selected = pill === button;
+        pill.classList.toggle("selected", selected);
+        pill.classList.toggle("border-emerald-200", selected);
+        pill.classList.toggle("bg-emerald-50", selected);
+        pill.classList.toggle("text-emerald-800", selected);
+        pill.classList.toggle("border-slate-200", !selected);
+        pill.classList.toggle("bg-white", !selected);
+        pill.classList.toggle("text-slate-600", !selected);
+        pill.classList.toggle("hover:bg-slate-50", !selected);
+      });
+      render();
+    });
+
+    document.getElementById("search-input").addEventListener("input", event => {
+      searchTerm = event.target.value;
+      render();
+    });
+
+    document.getElementById("call-grid").addEventListener("click", event => {
+      const card = event.target.closest(".call-card");
+      if (!card) return;
+      const call = calls.find(item => String(item.id) === card.dataset.id);
+      if (!call) return;
+      const audioButton = event.target.closest(".audio-toggle");
+      if (audioButton) {
+        if (activeCallPlayback?.button === audioButton) {
+          stopCallPlayback();
+          return;
+        }
+        stopCallPlayback();
+        const audio = card.querySelector(".call-recording");
+        const playback = {
+          card,
+          button: audioButton,
+          audio,
+          utterance: null,
+          abortController: new AbortController()
+        };
+        activeCallPlayback = playback;
+        audioButton.dataset.playing = "true";
+        audioButton.setAttribute("aria-label", "Pause call recording");
+        audioButton.innerHTML = icon.pause;
+        card.querySelector(".waveform").classList.add("playing");
+        void playCallAudio(call, playback);
+        return;
+      }
+      const actionButton = event.target.closest("[data-action]");
+      if (!actionButton) return;
+      if (actionButton.dataset.action === "transcript") {
+        document.getElementById("transcript-title").textContent = `${call.name}, ${call.age} · ${call.language} call`;
+        document.getElementById("transcript-content").innerHTML = `
+          <div class="rounded-xl bg-slate-50 p-4">
+            <p class="mb-2 text-[10px] font-bold uppercase tracking-[.12em] text-slate-400">PATIENT SAID · ${escapeHTML(call.language)}</p>
+            <p class="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">${escapeHTML(patientTranscript(call))}</p>
+          </div>
+          <div class="rounded-xl bg-emerald-50 p-4">
+            <p class="mb-2 text-[10px] font-bold uppercase tracking-[.12em] text-emerald-700">English summary and completed action</p>
+            <p class="whitespace-pre-wrap text-sm font-semibold leading-6 text-emerald-950">${escapeHTML(englishSummary(call))}</p>
+          </div>
+          <p class="text-xs text-slate-500">Guardian update sent automatically via WhatsApp/SMS to ${escapeHTML(call.guardian)}.</p>`;
+        document.getElementById("transcript-dialog").showModal();
+        return;
+      }
+      if (actionButton.dataset.action === "reschedule") {
+        call.rescheduleRequested = true;
+        render();
+        showToast("Voice AI will call the patient, offer available alternatives, and confirm the new slot—no staff approval needed.");
+        return;
+      }
+      if (actionButton.dataset.action === "checkIn") {
+        call.checkedIn = true;
+        render();
+        showToast(`${call.name} marked as checked in.`);
+        return;
+      }
+      if (actionButton.dataset.action === "delivered") {
+        call.delivered = true;
+        render();
+        showToast("Delivery marked as received.");
+      }
+    });
+
+    function addAppointmentToRoster(call) {
+      if (call.category !== "appointment" || !call.doctorId) return null;
+      const doctor = doctors.find(item => item.id === call.doctorId);
+      if (!doctor) return null;
+
+      let date = call.appointmentDay || "Today";
+      let time = call.appointmentTime || "09:00 AM";
+      if (date === "Today" && doctor.booked >= doctor.capacity) {
+        date = "Tomorrow";
+        time = doctor.nextSlot.replace(/^Tomorrow\s+/i, "");
+        call.label = "✓ Auto-Rescheduled (Today Full)";
+        call.tone = "amber";
+      } else if (date === "Today") {
+        time = doctor.openTimes.shift() || time;
+        doctor.booked += 1;
+        if (doctor.booked >= doctor.capacity) doctor.nextSlot = "Tomorrow 9:00 AM";
+      }
+      if (date === "Tomorrow" && bookings.some(booking => booking.doctorId === doctor.id && booking.date === date && booking.time === time)) {
+        time = doctor.nextDayOpenTimes.shift() || time;
+      }
+
+      call.appointmentDay = date;
+      call.appointmentTime = time;
+      call.slotFull = date !== "Today";
+      call.summary = date === "Today"
+        ? `Booked: ${doctor.department} — ${doctor.shortName}, Today ${time}`
+        : `${doctor.shortName} was full today. Voice AI offered the next available slot and booked: ${doctor.department} — Tomorrow at ${time}.`;
+      call.detail = date === "Today"
+        ? "Live schedule checked · Slot booked during the call"
+        : "Today full · Next available slot booked during the call";
+      if (date === "Tomorrow") doctor.nextSlot = `Tomorrow ${doctor.nextDayOpenTimes[0] || time}`;
+
+      bookings.push({
+        id: `b-${nextBookingId++}`,
+        doctorId: doctor.id,
+        date,
+        time,
+        name: call.name,
+        age: call.age,
+        language: call.language,
+        reason: call.chiefComplaint || "Appointment requested by voice",
+        status: "Scheduled"
+      });
+      return doctor.id;
+    }
+
+    document.getElementById("simulate-call").addEventListener("click", () => {
+      const scenario = scenarioTemplates[nextScenarioIndex % scenarioTemplates.length];
+      nextScenarioIndex += 1;
+      const incoming = { ...scenario, id: nextId++, time: "Just now", actions: [...scenario.actions] };
+      if (scenario.simulateAs) Object.assign(incoming, scenario.simulateAs);
+      const wasViewingSchedules = activeView === "schedules";
+      const previousBooked = incoming.doctorId
+        ? doctors.find(doctor => doctor.id === incoming.doctorId)?.booked
+        : undefined;
+      const bookedDoctorId = addAppointmentToRoster(incoming);
+      if (bookedDoctorId) {
+        const updatedDoctor = doctors.find(doctor => doctor.id === bookedDoctorId);
+        if (updatedDoctor && previousBooked !== undefined && updatedDoctor.booked > previousBooked) {
+          simulatedTodayBookings[bookedDoctorId] = (simulatedTodayBookings[bookedDoctorId] || 0) +
+            updatedDoctor.booked - previousBooked;
+        }
+      }
+      calls.unshift(incoming);
+      updateCounts();
+      if (wasViewingSchedules) {
+        if (bookedDoctorId) selectedDoctor = bookedDoctorId;
+        setView("schedules");
+      } else {
+        document.getElementById("search-input").value = "";
+        searchTerm = "";
+        setLanguage("all");
+        setCategory("all");
+      }
+      showToast(`${scenario.label.replace(/^[✓⚠]\s*/, "")} · Guardian automatically notified via WhatsApp/SMS.`);
+    });
+
+    function saveLocalReminder(payload) {
+      medicationReminders.unshift({
+        ...payload,
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        status: "Scheduled",
+        demo: true,
+        local: true
+      });
+      renderReminders();
+    }
+
+    document.getElementById("reminder-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      if (!form.reportValidity()) return;
+      const payload = Object.fromEntries(new FormData(form).entries());
+
+      if (!liveApiEnabled) {
+        saveLocalReminder(payload);
+        form.reset();
+        showToast("Reminder saved in this browser demo; no outbound call was placed.");
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/reminders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if ([403, 404].includes(response.status)) {
+          saveLocalReminder(payload);
+          form.reset();
+          showToast("Reminder saved in this browser demo; no outbound call was placed.");
+          return;
+        }
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.detail || `Reminder API returned HTTP ${response.status}.`);
+        }
+        const reminder = await response.json();
+        medicationReminders.unshift(reminder);
+        renderReminders();
+        form.reset();
+        showToast("Medication reminder scheduled.");
+      } catch (error) {
+        if (error instanceof TypeError) {
+          saveLocalReminder(payload);
+          form.reset();
+          showToast("Backend unavailable. Reminder saved in this browser demo; no outbound call was placed.");
+          return;
+        }
+        showToast(error.message || "Could not schedule this medication reminder.");
+      }
+    });
+
+    document.getElementById("reminder-rows").addEventListener("click", async event => {
+      const button = event.target.closest("[data-reminder-call]");
+      if (!button || button.disabled) return;
+      const reminder = medicationReminders.find(item => item.id === button.dataset.reminderCall);
+      if (!reminder) return;
+      if (reminder.browser_fallback_pending) {
+        await openBrowserReminderCall(reminder);
+        return;
+      }
+
+      button.disabled = true;
+      button.dataset.originalLabel = button.textContent.trim();
+      button.textContent = "Connecting…";
+      try {
+        if (reminder.local || (!liveApiEnabled && reminder.demo)) {
+          showToast("Demo reminder simulated. No phone call was placed.");
+          return;
+        }
+        const response = await fetch(`/api/reminders/${encodeURIComponent(reminder.id)}/call-now`, {
+          method: "POST",
+          headers: { Accept: "application/json" }
+        });
+        if ([403, 404].includes(response.status) && reminder.demo) {
+          showToast("Demo reminder simulated. No phone call was placed.");
+          return;
+        }
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.detail || `Call API returned HTTP ${response.status}.`);
+        }
+        const index = medicationReminders.findIndex(item => item.id === reminder.id);
+        if (index >= 0 && data.reminder) medicationReminders[index] = data.reminder;
+        renderReminders();
+        if (data.mode === "browser_fallback" && data.reminder) {
+          showToast(data.message);
+          await openBrowserReminderCall(data.reminder);
+          return;
+        }
+        showToast(data.message || (data.mode === "real" ? "Outbound call started." : "Reminder simulated; no call was placed."));
+      } catch (error) {
+        if (error instanceof TypeError && reminder.demo) {
+          showToast("Demo reminder simulated. No phone call was placed.");
+          return;
+        }
+        showToast(error.message || "Could not start the reminder call.");
+      } finally {
+        if (button.isConnected) {
+          button.disabled = false;
+          button.textContent = button.dataset.originalLabel || "Demo: Trigger Now";
+        }
+      }
+    });
+
+    document.getElementById("clear-filters").addEventListener("click", () => {
+      document.getElementById("search-input").value = "";
+      searchTerm = "";
+      setLanguage("all");
+      setCategory("all");
+    });
+
+    function setLanguage(language) {
+      activeLanguage = language;
+      document.querySelectorAll(".language-pill").forEach(pill => {
+        const selected = pill.dataset.language === language;
+        pill.classList.toggle("selected", selected);
+        pill.classList.toggle("border-emerald-200", selected);
+        pill.classList.toggle("bg-emerald-50", selected);
+        pill.classList.toggle("text-emerald-800", selected);
+        pill.classList.toggle("border-slate-200", !selected);
+        pill.classList.toggle("bg-white", !selected);
+        pill.classList.toggle("text-slate-600", !selected);
+        pill.classList.toggle("hover:bg-slate-50", !selected);
+      });
+    }
+
+    document.getElementById("close-transcript").addEventListener("click", () => {
+      document.getElementById("transcript-dialog").close();
+    });
+    document.getElementById("transcript-dialog").addEventListener("click", event => {
+      if (event.target === event.currentTarget) event.currentTarget.close();
+    });
+    document.getElementById("close-incoming-reminder").addEventListener("click", () => {
+      document.getElementById("incoming-reminder-dialog").close();
+    });
+    document.getElementById("incoming-reminder-dialog").addEventListener("close", () => {
+      if (activeBrowserReminderId !== null) {
+        dismissedBrowserReminderIds.add(activeBrowserReminderId);
+      }
+      activeBrowserReminderId = null;
+      stopBrowserReminderAudio();
+      stopBrowserReminderRecognition();
+      stopBrowserReminderVoiceReply();
+    });
+    document.getElementById("incoming-reminder-dialog").addEventListener("click", event => {
+      const responseButton = event.target.closest("[data-reminder-response]");
+      if (responseButton) void submitBrowserReminderResponse(responseButton.dataset.reminderResponse);
+    });
+    document.getElementById("play-incoming-reminder").addEventListener("click", async () => {
+      if (!browserReminderAudio) return;
+      try {
+        await browserReminderAudio.play();
+        document.getElementById("incoming-reminder-status").textContent = "Playing reminder · click or say Taken or Missed to record the response.";
+      } catch {
+        showToast("The translated reminder audio could not be played.");
+      }
+    });
+    document.getElementById("listen-incoming-reminder").addEventListener("click", () => {
+      void toggleBrowserReminderVoiceReply();
+    });
+
+    document.getElementById("interpreter-patient").addEventListener("change", () => {
+      resetInterpreterSession();
+      renderInterpreterPatient();
+    });
+
+    document.getElementById("start-translation").addEventListener("click", () => {
+      if (interpreterInterval !== null) {
+        window.clearInterval(interpreterInterval);
+        interpreterInterval = null;
+        setInterpreterButton(false);
+        setInterpreterStatus("Translation paused", false);
+        return;
+      }
+      if (consultationEnded) resetInterpreterSession();
+      setInterpreterButton(true);
+      setInterpreterStatus("Live translation active", true);
+      appendInterpreterExchange();
+      interpreterInterval = window.setInterval(appendInterpreterExchange, 5000);
+    });
+
+    document.getElementById("end-consultation").addEventListener("click", () => {
+      if (interpreterInterval !== null) {
+        window.clearInterval(interpreterInterval);
+        interpreterInterval = null;
+      }
+      consultationEnded = true;
+      setInterpreterButton(false);
+      setInterpreterStatus("Consultation complete", false);
+      const patient = selectedInterpreterPatient();
+      document.getElementById("guardian-summary-recipient").textContent = `Simulated WhatsApp/SMS summary sent to ${patient.guardian}.`;
+      document.getElementById("guardian-summary-instructions").textContent = "Follow the medication names, doses, and timings prescribed by the doctor during this consultation. Contact the clinic if any instruction is unclear.";
+      document.getElementById("guardian-summary").classList.remove("hidden");
+      showToast(`Consultation ended · Demo guardian summary sent to ${patient.guardian}.`);
+    });
+
+    renderInterpreterPatient();
+    setLanguage("all");
+    setCategory("all");
+    if (liveApiEnabled) {
+      pollLiveCalls();
+      window.setInterval(pollLiveCalls, 3000);
+    }
+  </script>
+</body>
+</html>
