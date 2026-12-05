@@ -476,18 +476,19 @@ def _generate_live_voice_turn(
     history: list[dict[str, str]],
     transcript: str,
     language_code: str,
+    detected_language: str,
 ) -> dict[str, Any]:
     client = genai.Client(api_key=_required_env("GEMINI_API_KEY"))
-    language_names = ", ".join(LANGUAGE_CODES)
+    language_names = ", ".join([*LANGUAGE_CODES, "English"])
     prompt = f"""
 You are Sahaaya, a warm, natural, multi-turn hospital voice receptionist speaking
 directly with an older patient. Continue the conversation using the supplied history.
-Use the caller's regional language and native script throughout; support Kannada,
-Hindi, Tamil, Telugu, Marathi, Bengali, and Gujarati, including code-mixed Kanglish,
-Hinglish, and similar speech. Supported language names: {language_names}.
+Support Kannada, Hindi, Tamil, Telugu, Marathi, Bengali, Gujarati, and English,
+including code-mixed speech. Supported language names: {language_names}.
+Detected language: {detected_language}.
 
 Return ONLY a JSON object with:
-- reply_spoken: a concise, warm reply in the patient's native script
+- reply_text: a concise, warm reply in the patient's native script
 - language: one supported language name
 - done: boolean
 - structured_result: an object with the same fields as the call classifier:
@@ -497,6 +498,7 @@ Return ONLY a JSON object with:
   confirmation, guardian_update, urgent.
 
 Conversation rules:
+- You MUST write `reply_text` in the patient's detected language (`{detected_language}` in native script, e.g. Hindi Devanagari or Kannada script)—NEVER reply in English unless the detected language is English. Use the conversation history to remember what the patient already asked (such as which doctor they requested) and complete multi-turn slot confirmation when they say yes/confirm.
 - Ask one clear question at a time. Gather missing details naturally and negotiate
   alternatives conversationally; do not make the patient type or repeat known details.
 - Never invent a doctor, appointment slot, patient detail, or completed action. Use
@@ -514,12 +516,12 @@ Conversation rules:
   concise safe descriptions.
 - When done=true, make structured_result fully consistent with the conversation,
   including patient consent and a concise English guardian_update.
-- Keep reply_spoken short enough to be comfortably spoken aloud.
+- Keep reply_text short enough to be comfortably spoken aloud.
 
 Live doctor slots and capacity:
 {json.dumps(_doctor_schedule_snapshot(), ensure_ascii=False)}
 Sarvam detected language code: {language_code}
-Conversation history:
+Conversation history (patient and sahaaya turns):
 {json.dumps(history, ensure_ascii=False)}
 New caller transcript:
 {transcript}
@@ -869,16 +871,21 @@ async def _process_voice_turn(
         conversation_history = json.loads(history)
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=422, detail="Conversation history must be valid JSON.") from exc
-    if not isinstance(conversation_history, list) or len(conversation_history) > 30:
-        raise HTTPException(status_code=422, detail="Conversation history must be a list of at most 30 turns.")
+    if not isinstance(conversation_history, list) or len(conversation_history) > 200:
+        raise HTTPException(status_code=422, detail="Conversation history must be a list of at most 200 turns.")
     normalized_history: list[dict[str, str]] = []
     for turn in conversation_history:
-        if not isinstance(turn, dict) or turn.get("role") not in {"patient", "assistant"}:
+        if not isinstance(turn, dict):
+            raise HTTPException(status_code=422, detail="Conversation history contains an invalid turn.")
+        role = turn.get("role")
+        if role == "assistant":
+            role = "sahaaya"
+        if role not in {"patient", "sahaaya"}:
             raise HTTPException(status_code=422, detail="Conversation history contains an invalid turn.")
         text = turn.get("text")
         if not isinstance(text, str) or not text.strip():
             raise HTTPException(status_code=422, detail="Conversation history contains an empty turn.")
-        normalized_history.append({"role": turn["role"], "text": text.strip()[:2500]})
+        normalized_history.append({"role": role, "text": text.strip()[:2500]})
     if sum(len(turn["text"]) for turn in normalized_history) > 30000:
         raise HTTPException(status_code=422, detail="Conversation history is too long.")
 
@@ -922,79 +929,14 @@ async def _process_voice_turn(
             ) from exc
         raise HTTPException(status_code=502, detail=f"Speech transcription failed: {exc}") from exc
 
-    if session_id is None:
-        detected_language, language_code = _detect_voice_language(language_code)
-        try:
-            result = await run_in_threadpool(
-                _classify_request,
-                transcript,
-                "Browser voice caller",
-                language_code,
-            )
-            result["language"] = detected_language
-            call_entry, spoken_confirmation, guardian_update, guardian_phone = await run_in_threadpool(
-                _make_call_entry,
-                result,
-                transcript,
-                "Browser voice caller",
-                language_code,
-            )
-        except Exception as exc:
-            raise HTTPException(
-                status_code=503,
-                detail=f"Sahaaya could not safely process this request: {exc}",
-            ) from exc
-
-        with STATE_LOCK:
-            CALL_LOGS.insert(0, call_entry)
-            del CALL_LOGS[MAX_CALL_LOGS:]
-        try:
-            message_sid = await run_in_threadpool(
-                _send_guardian_message, guardian_phone, guardian_update
-            )
-        except (TwilioException, RuntimeError, requests.RequestException):
-            logger.exception("Guardian notification failed for voice demo call %s.", call_entry["id"])
-            print(traceback.format_exc())
-            with STATE_LOCK:
-                call_entry["notification_status"] = "failed"
-        else:
-            with STATE_LOCK:
-                call_entry["notification_status"] = "sent"
-                call_entry["guardian_message_sid"] = message_sid
-
-        try:
-            audio_base64, _ = await run_in_threadpool(
-                _get_cached_sarvam_tts,
-                spoken_confirmation,
-                language_code,
-            )
-        except (requests.RequestException, RuntimeError) as exc:
-            raise HTTPException(
-                status_code=502,
-                detail=f"Speech synthesis failed: {exc}",
-            ) from exc
-
-        action_taken = call_entry["detail"] or call_entry["summary"]
-        if call_entry.get("category") == "appointment":
-            action_taken = call_entry["summary"]
-        elif call_entry.get("intent") == "Urgent Triage":
-            action_taken = f"Urgent nurse follow-up flagged · {action_taken}"
-        return JSONResponse({
-            "detected_language": detected_language,
-            "language_code": language_code,
-            "transcript": transcript,
-            "intent": call_entry["intent"],
-            "action_taken": action_taken,
-            "reply_text": spoken_confirmation,
-            "audio_base64": audio_base64,
-        })
-
+    detected_language, language_code = _detect_voice_language(language_code)
     try:
         turn_result = await run_in_threadpool(
             _generate_live_voice_turn,
             normalized_history,
             transcript,
             language_code,
+            detected_language,
         )
     except Exception as exc:
         raise HTTPException(
@@ -1002,19 +944,18 @@ async def _process_voice_turn(
             detail=f"Sahaaya could not prepare a voice reply: {exc}",
         ) from exc
 
-    language = _normalize_language(turn_result.get("language"), language_code)
-    reply_spoken = turn_result.get("reply_spoken")
-    if not isinstance(reply_spoken, str) or not reply_spoken.strip():
+    reply_text = turn_result.get("reply_text") or turn_result.get("reply_spoken")
+    if not isinstance(reply_text, str) or not reply_text.strip():
         raise HTTPException(status_code=502, detail="Sahaaya returned an empty voice reply.")
-    reply_spoken = reply_spoken.strip()
+    reply_text = reply_text.strip()
     done = turn_result["done"]
     call_entry: dict[str, Any] | None = None
 
     if done:
         structured_result = turn_result["structured_result"]
-        structured_result["language"] = language
+        structured_result["language"] = detected_language
         try:
-            call_entry, spoken_confirmation, guardian_update, guardian_phone = await run_in_threadpool(
+            call_entry, _, guardian_update, guardian_phone = await run_in_threadpool(
                 _make_call_entry,
                 structured_result,
                 transcript,
@@ -1026,8 +967,8 @@ async def _process_voice_turn(
                 status_code=503,
                 detail=f"The confirmed request could not be recorded: {exc}",
             ) from exc
-        call_entry["session_id"] = session_id
-        reply_spoken = spoken_confirmation
+        if session_id is not None:
+            call_entry["session_id"] = session_id
         with STATE_LOCK:
             CALL_LOGS.insert(0, call_entry)
             del CALL_LOGS[MAX_CALL_LOGS:]
@@ -1036,7 +977,7 @@ async def _process_voice_turn(
                 _send_guardian_message, guardian_phone, guardian_update
             )
         except (TwilioException, RuntimeError, requests.RequestException):
-            logger.exception("Guardian notification failed for live voice session %s.", session_id)
+            logger.exception("Guardian notification failed for voice call %s.", call_entry["id"])
             print(traceback.format_exc())
             with STATE_LOCK:
                 call_entry["notification_status"] = "failed"
@@ -1048,8 +989,8 @@ async def _process_voice_turn(
     try:
         audio_base64, _ = await run_in_threadpool(
             _get_cached_sarvam_tts,
-            reply_spoken,
-            LANGUAGE_CODES.get(language, "en-IN" if language == "English" else "hi-IN"),
+            reply_text,
+            language_code,
         )
     except (requests.RequestException, RuntimeError) as exc:
         raise HTTPException(
@@ -1057,10 +998,36 @@ async def _process_voice_turn(
             detail=f"Speech synthesis failed: {exc}",
         ) from exc
 
+    if session_id is None:
+        intent = (
+            call_entry["intent"]
+            if call_entry is not None
+            else str(turn_result["structured_result"].get("intent") or "In progress")
+        )
+        if call_entry is None:
+            action_taken = "Waiting for patient details or confirmation."
+        elif call_entry.get("category") == "appointment":
+            action_taken = call_entry["summary"]
+        else:
+            action_taken = call_entry["detail"] or call_entry["summary"]
+        if call_entry is not None and call_entry.get("intent") == "Urgent Triage":
+            action_taken = f"Urgent nurse follow-up flagged · {action_taken}"
+        return JSONResponse({
+            "detected_language": detected_language,
+            "language_code": language_code,
+            "transcript": transcript,
+            "intent": intent,
+            "action_taken": action_taken,
+            "reply_text": reply_text,
+            "audio_base64": audio_base64,
+            "done": done,
+        })
+
     return JSONResponse({
         "transcript": transcript,
-        "reply_spoken": reply_spoken,
-        "language": language,
+        "reply_spoken": reply_text,
+        "reply_text": reply_text,
+        "language": detected_language,
         "audio_base64": audio_base64,
         "done": done,
         "call_entry": call_entry,

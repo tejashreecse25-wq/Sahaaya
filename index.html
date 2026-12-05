@@ -171,14 +171,26 @@
               <p class="mt-1.5 max-w-2xl text-sm leading-6 text-slate-600">Speak naturally in your language. Sahaaya detects it, checks the live hospital schedule, and responds aloud.</p>
             </div>
             <div class="flex shrink-0 flex-col items-start gap-2 md:items-center">
-              <button id="voice-demo-button" type="button" aria-pressed="false" class="inline-flex min-h-14 items-center justify-center gap-3 rounded-xl bg-emerald-700 px-6 py-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200 disabled:cursor-wait disabled:opacity-60">
-                <svg id="voice-demo-mic-icon" viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true"><rect x="8" y="3" width="8" height="13" rx="4" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-4 0h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                <span id="voice-demo-button-label">Tap to Speak</span>
-              </button>
+              <div class="flex flex-wrap gap-2">
+                <button id="voice-demo-button" type="button" aria-pressed="false" class="inline-flex min-h-14 items-center justify-center gap-3 rounded-xl bg-emerald-700 px-6 py-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200 disabled:cursor-wait disabled:opacity-60">
+                  <svg id="voice-demo-mic-icon" viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true"><rect x="8" y="3" width="8" height="13" rx="4" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-4 0h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                  <span id="voice-demo-button-label">Tap to Speak</span>
+                </button>
+                <button id="end-voice-conversation" type="button" class="inline-flex min-h-14 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-slate-100 disabled:cursor-not-allowed disabled:opacity-50">End Conversation</button>
+              </div>
               <span class="text-[11px] font-medium text-slate-500">Automatic Indian language detection · Sarvam AI</span>
             </div>
           </div>
           <p id="voice-demo-status" class="mt-4 text-xs font-medium text-slate-500" aria-live="polite">Ready when you are. Your microphone is only active while recording.</p>
+          <section class="mt-4 rounded-xl border border-slate-200 bg-white/80 p-3" aria-label="Conversation history">
+            <div class="mb-2 flex items-center justify-between">
+              <h3 class="text-xs font-bold text-slate-700">Conversation</h3>
+              <span id="voice-conversation-count" class="text-[10px] font-medium text-slate-400">No turns yet</span>
+            </div>
+            <div id="voice-conversation-thread" class="max-h-44 space-y-2 overflow-y-auto" aria-live="polite">
+              <p class="text-xs text-slate-500">Your conversation will appear here. End it to start with a new patient.</p>
+            </div>
+          </section>
           <ol id="voice-demo-pipeline" class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5" aria-label="Voice request progress">
             <li data-voice-step="language" class="rounded-xl border border-slate-200 bg-white/80 p-3 transition">
               <div class="flex items-center gap-2"><span class="voice-step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">1</span><span class="text-xs font-bold text-slate-700">Language Detected</span></div>
@@ -632,6 +644,8 @@
     let voiceDemoStream = null;
     let voiceDemoChunks = [];
     let voiceDemoSending = false;
+    let voiceDemoStarting = false;
+    const voiceConversationHistory = [];
     const interpreterPatients = {
       annapurna: {
         name: "Annapurna Rao", age: 70, language: "Kannada", nativeLabel: "ಕನ್ನಡ Kannada", guardian: "Son · +91 9845X XXXXX",
@@ -1925,6 +1939,31 @@
       document.getElementById("voice-demo-reply").textContent = "Sarvam voice reply will play here";
     }
 
+    function renderVoiceConversationThread() {
+      const thread = document.getElementById("voice-conversation-thread");
+      document.getElementById("voice-conversation-count").textContent = voiceConversationHistory.length
+        ? `${Math.ceil(voiceConversationHistory.length / 2)} turn${voiceConversationHistory.length === 2 ? "" : "s"}`
+        : "No turns yet";
+      if (!voiceConversationHistory.length) {
+        thread.innerHTML = '<p class="text-xs text-slate-500">Your conversation will appear here. End it to start with a new patient.</p>';
+        return;
+      }
+
+      const turns = [];
+      for (let index = 0; index < voiceConversationHistory.length; index += 2) {
+        const patientTurn = voiceConversationHistory[index];
+        const sahaayaTurn = voiceConversationHistory[index + 1];
+        turns.push(`
+          <article class="rounded-lg bg-slate-50 px-3 py-2">
+            <p class="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Turn ${Math.floor(index / 2) + 1}</p>
+            <p class="mt-1 text-xs text-slate-700"><span class="font-semibold">You:</span> ${escapeHTML(patientTurn.text)}</p>
+            ${sahaayaTurn ? `<p class="mt-1 text-xs text-slate-600"><span class="font-semibold">Sahaaya:</span> ${escapeHTML(sahaayaTurn.text)}</p>` : ""}
+          </article>`);
+      }
+      thread.innerHTML = turns.join("");
+      thread.scrollTop = thread.scrollHeight;
+    }
+
     function stopVoiceDemoStream() {
       if (voiceDemoStream) {
         voiceDemoStream.getTracks().forEach(track => track.stop());
@@ -1935,6 +1974,8 @@
     function setVoiceDemoButton(recording, busy) {
       const button = document.getElementById("voice-demo-button");
       button.disabled = busy;
+      document.getElementById("end-voice-conversation").disabled =
+        recording || busy || voiceDemoStarting;
       button.setAttribute("aria-pressed", String(recording));
       document.getElementById("voice-demo-button-label").textContent = busy
         ? "Processing Voice…"
@@ -1964,6 +2005,7 @@
         const extension = mimeType === "audio/ogg" ? "ogg" : "webm";
         const recordingFile = new File([blob], `voice-demo.${extension}`, { type: mimeType });
         formData.append("file", recordingFile);
+        formData.append("history", JSON.stringify(voiceConversationHistory));
         const response = await fetch("/api/voice-turn", {
           method: "POST",
           headers: { Accept: "application/json" },
@@ -1973,6 +2015,16 @@
         if (!response.ok || data.error) {
           throw new Error(data.error || data.detail || `Voice request failed (HTTP ${response.status}).`);
         }
+        const patientText = typeof data.transcript === "string" ? data.transcript.trim() : "";
+        const sahaayaText = typeof data.reply_text === "string" ? data.reply_text.trim() : "";
+        if (!patientText || !sahaayaText) {
+          throw new Error("Sahaaya returned an incomplete conversation turn.");
+        }
+        voiceConversationHistory.push(
+          { role: "patient", text: patientText },
+          { role: "sahaaya", text: sahaayaText }
+        );
+        renderVoiceConversationThread();
 
         const languageText = `${data.detected_language} · ${data.language_code}`;
         document.getElementById("voice-demo-language").innerHTML =
@@ -1984,8 +2036,13 @@
 
         await pollLiveCalls();
         document.getElementById("voice-demo-action").textContent = data.action_taken || "Request recorded.";
-        setVoiceDemoStep("action", true);
-        document.getElementById("voice-demo-status").textContent = "Action recorded and dashboard refreshed. Playing the reply…";
+        const actionCompleted = data.done !== false;
+        if (actionCompleted) {
+          setVoiceDemoStep("action", true);
+        }
+        document.getElementById("voice-demo-status").textContent = actionCompleted
+          ? "Action recorded and dashboard refreshed. Playing the reply…"
+          : "More information is needed. Playing Sahaaya’s follow-up…";
 
         if (typeof data.audio_base64 !== "string" || !data.audio_base64) {
           throw new Error("Sahaaya processed the request but returned no spoken audio.");
@@ -2001,7 +2058,9 @@
         await replyAudio.play();
         document.getElementById("voice-demo-reply").textContent = data.reply_text || "Reply is playing.";
         setVoiceDemoStep("reply", true);
-        document.getElementById("voice-demo-status").textContent = "Spoken reply is playing.";
+        document.getElementById("voice-demo-status").textContent = actionCompleted
+          ? "Spoken reply is playing."
+          : "Sahaaya replied. Tap to speak to continue.";
       } catch (error) {
         document.getElementById("voice-demo-status").textContent =
           error.message || "Could not process this recording. Please try again.";
@@ -2027,6 +2086,8 @@
       }
 
       resetVoiceDemoPipeline();
+      voiceDemoStarting = true;
+      setVoiceDemoButton(false, true);
       try {
         voiceDemoStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const mimeType = ["audio/webm", "audio/ogg"]
@@ -2059,10 +2120,12 @@
             "The microphone recording failed. Please try again.";
         }, { once: true });
         voiceDemoRecorder.start();
+        voiceDemoStarting = false;
         setVoiceDemoButton(true, false);
         document.getElementById("voice-demo-status").textContent =
           "Listening… speak naturally, then tap Stop & Send.";
       } catch (error) {
+        voiceDemoStarting = false;
         stopVoiceDemoStream();
         voiceDemoRecorder = null;
         setVoiceDemoButton(false, false);
@@ -2073,6 +2136,16 @@
 
     document.getElementById("voice-demo-button").addEventListener("click", () => {
       void toggleVoiceDemoRecording();
+    });
+
+    document.getElementById("end-voice-conversation").addEventListener("click", () => {
+      if (voiceDemoStarting || voiceDemoSending || voiceDemoRecorder?.state === "recording") return;
+      voiceConversationHistory.length = 0;
+      resetVoiceDemoPipeline();
+      renderVoiceConversationThread();
+      document.getElementById("voice-demo-status").textContent =
+        "Conversation ended. Ready for a new patient.";
+      showToast("Conversation ended. Ready for a new patient.");
     });
 
     document.getElementById("simulate-call").addEventListener("click", () => {
@@ -2308,6 +2381,7 @@
     });
 
     renderInterpreterPatient();
+    renderVoiceConversationThread();
     setLanguage("all");
     setCategory("all");
     if (liveApiEnabled) {
