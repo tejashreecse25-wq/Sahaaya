@@ -1961,8 +1961,9 @@
 
       try {
         const formData = new FormData();
-        const extension = mimeType.includes("mp4") ? "mp4" : mimeType.includes("ogg") ? "ogg" : "webm";
-        formData.append("file", blob, `voice-demo.${extension}`);
+        const extension = mimeType === "audio/ogg" ? "ogg" : "webm";
+        const recordingFile = new File([blob], `voice-demo.${extension}`, { type: mimeType });
+        formData.append("file", recordingFile);
         const response = await fetch("/api/voice-turn", {
           method: "POST",
           headers: { Accept: "application/json" },
@@ -2028,18 +2029,21 @@
       resetVoiceDemoPipeline();
       try {
         voiceDemoStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]
+        const mimeType = ["audio/webm", "audio/ogg"]
           .find(type => MediaRecorder.isTypeSupported(type));
+        if (!mimeType) {
+          throw new Error("This browser cannot record audio as WebM or Ogg.");
+        }
         voiceDemoRecorder = new MediaRecorder(
           voiceDemoStream,
-          mimeType ? { mimeType } : undefined
+          { mimeType }
         );
         voiceDemoChunks = [];
         voiceDemoRecorder.addEventListener("dataavailable", event => {
           if (event.data.size) voiceDemoChunks.push(event.data);
         });
         voiceDemoRecorder.addEventListener("stop", () => {
-          const recordedType = voiceDemoRecorder.mimeType || mimeType || "audio/webm";
+          const recordedType = (voiceDemoRecorder.mimeType || mimeType).split(";")[0].trim();
           const blob = new Blob(voiceDemoChunks, { type: recordedType });
           voiceDemoRecorder = null;
           voiceDemoChunks = [];

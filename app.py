@@ -366,18 +366,34 @@ def _transcribe_audio(
     audio: bytes,
     filename: str = "patient-request.wav",
     content_type: str = "audio/wav",
+    *,
+    model: str = "saaras:v3",
+    mode: str | None = None,
 ) -> tuple[str, str]:
     api_key = _required_env("SARVAM_API_KEY")
+    data = {"model": model, "language_code": "unknown"}
+    if mode is not None:
+        data["mode"] = mode
     try:
         resp = requests.post(
             SARVAM_STT_URL,
             headers={"api-subscription-key": api_key},
-            data={"model": "saaras:v3", "language_code": "unknown"},
+            data=data,
             files={"file": (filename or "recording.webm", audio, content_type or "audio/webm")},
             timeout=(10, 90),
         )
         print("SARVAM STT:", resp.status_code, resp.text)
-        resp.raise_for_status()
+        if model == "saaras:v4" and mode == "transcribe" and resp.status_code == 400:
+            resp = requests.post(
+                SARVAM_STT_URL,
+                headers={"api-subscription-key": api_key},
+                data={"model": "saaras:v3", "language_code": "unknown"},
+                files={"file": (filename or "recording.webm", audio, content_type or "audio/webm")},
+                timeout=(10, 90),
+            )
+            print("SARVAM STT:", resp.status_code, resp.text)
+        if resp.status_code != 200:
+            raise RuntimeError(f"Sarvam STT failed (HTTP {resp.status_code}): {resp.text}")
         payload = resp.json()
     except requests.RequestException:
         logger.exception("Sarvam transcription request failed.")
@@ -867,19 +883,36 @@ async def _process_voice_turn(
         raise HTTPException(status_code=422, detail="Conversation history is too long.")
 
     try:
-        audio = await file.read(MAX_RECORDING_BYTES + 1)
+        audio_bytes = await file.read(MAX_RECORDING_BYTES + 1)
     finally:
         await file.close()
-    if not audio:
-        raise HTTPException(status_code=422, detail="A non-empty voice recording is required.")
-    if len(audio) > MAX_RECORDING_BYTES:
+    if len(audio_bytes) < 500:
+        raise HTTPException(
+            status_code=400,
+            detail="Audio too short—please speak for at least 1 second.",
+        )
+    if len(audio_bytes) > MAX_RECORDING_BYTES:
         raise HTTPException(status_code=413, detail="Voice recording exceeds the configured size limit.")
 
-    filename = file.filename or "recording.webm"
-    content_type = file.content_type or "audio/webm"
+    base_mime = (file.content_type or "audio/webm").split(";")[0].strip().lower()
+    audio_formats = {
+        "audio/webm": ("recording.webm", "audio/webm"),
+        "audio/ogg": ("recording.ogg", "audio/ogg"),
+        "audio/wav": ("recording.wav", "audio/wav"),
+        "audio/mp4": ("recording.mp4", "audio/mp4"),
+    }
+    clean_audio = audio_formats.get(base_mime)
+    if clean_audio is None:
+        raise HTTPException(status_code=415, detail=f"Unsupported audio content type: {base_mime}.")
+    clean_name, clean_mime = clean_audio
     try:
         transcript, language_code = await run_in_threadpool(
-            _transcribe_audio, audio, filename, content_type
+            _transcribe_audio,
+            audio_bytes,
+            clean_name,
+            clean_mime,
+            model="saaras:v4",
+            mode="transcribe",
         )
     except (requests.RequestException, RuntimeError) as exc:
         if str(exc) == "Sarvam did not return a transcript.":
