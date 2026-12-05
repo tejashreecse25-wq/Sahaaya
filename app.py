@@ -452,12 +452,14 @@ Rules:
   schedule and honor its current capacity and listed next slots; never invent availability.
 - When a doctor has open_today_slots, offer and book one of those slots for a Today request.
 - An appointment is booked only after the caller has provided or explicitly selected all
-  three: an exact doctor, a specific preferred/accepted slot time, and an actual reason or
-  symptom (for example, knee pain, fever, or a general check-up). Age is helpful but optional.
+  five: an exact doctor, a specific preferred/accepted slot time, the patient's real name,
+  the patient's age, and an actual reason or symptom (for example, knee pain, fever, or a
+  general check-up).
 - If any required detail is missing from the transcript, set intent to
   "Appointment Details Needed", do not claim a booking, and ask for the missing detail in
-  the caller's language. If the reason is missing, politely ask for the symptom or reason
-  and optionally the patient's age. Never substitute "Voice consultation" for a reason.
+  the caller's language in one short sentence. If the patient's name, age, or reason is
+  missing, ask for exactly those missing details. Never book with "Unknown caller" or
+  substitute "Voice consultation" for a reason.
 - Only set chief_complaint to a reason the caller actually stated; do not infer one.
 - Never invent a doctor or claim a booking unless that doctor exists in the schedule.
 - For a full doctor, offer the listed next_slot. Book it only if the transcript explicitly
@@ -525,18 +527,20 @@ Conversation rules:
 - Ask one clear question at a time. Gather missing details naturally and negotiate
   alternatives conversationally; do not make the patient type or repeat known details.
 - Before an appointment can be marked booked, the conversation history must establish
-  all three: exact doctor name, specific preferred/accepted slot time, and the patient's
-  actual reason or symptom (for example, knee pain, fever, or a general check-up).
-  Age is optional; if the patient gives it, preserve it in structured_result.
-- If any of those three details is missing, set done=false and intent to
-  "Appointment Details Needed"; do not claim a booking or consume a slot. Ask only for
-  the next missing detail in reply_text, in the detected language `{detected_language}`.
-- If the caller has not stated a reason in the current turn or history, ask politely for
-  the reason or symptom before booking. If doctor and slot are already known, you may
-  mention the selected slot in that question. Ask for age optionally, not as a requirement.
+  all five: exact doctor name, specific preferred/accepted slot time, patient's real name,
+  patient's age, and actual reason or symptom (for example, knee pain, fever, or a general
+  check-up). Use the current turn AND all conversation history to fill these fields.
+- Even if the patient says yes/confirm/book it, if any required field is missing set
+  done=false and intent to "Appointment Details Needed"; do not claim a booking or consume
+  a slot. Ask for exactly the missing fields in one short sentence, in native script for
+  the detected language `{detected_language}`.
+- If the patient's name, age, or reason is missing from the current turn and history, ask
+  for those exact missing details before booking. Never book as "Unknown caller"; never
+  treat age as optional, infer age, or use "Voice consultation" as a reason.
 - When a reason is provided in a later turn, extract that actual reason into
-  `chief_complaint` and carry forward any age stated in the conversation history. Never use
-  "Voice consultation", "Appointment requested", or another placeholder as a reason.
+  `chief_complaint`; carry forward the patient's real name and age from earlier turns.
+- Never use "Voice consultation", "Appointment requested", or another placeholder as a
+  reason.
 - Set `appointment_time` only when a specific live slot has been requested or accepted.
   If the slot is not known yet, leave it null and ask for the preferred slot; never invent
   a default time.
@@ -623,6 +627,18 @@ def _normalize_doctor(value: Any) -> str | None:
     return None
 
 
+def _normalize_patient_age(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        age = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        age = int(value.strip())
+    else:
+        return None
+    return age if 0 < age < 125 else None
+
+
 def _missing_appointment_details(result: dict[str, Any]) -> list[str]:
     missing: list[str] = []
     if _normalize_doctor(result.get("doctor")) is None:
@@ -631,6 +647,12 @@ def _missing_appointment_details(result: dict[str, Any]) -> list[str]:
     appointment_time = str(result.get("appointment_time") or "").strip()
     if not re.search(r"\b\d{1,2}:\d{2}\s*[AP]M\b", appointment_time, flags=re.IGNORECASE):
         missing.append("time")
+
+    patient_name = str(result.get("patient_name") or "").strip().casefold()
+    if patient_name in {"", "unknown", "unknown caller", "caller", "patient"}:
+        missing.append("name")
+    if _normalize_patient_age(result.get("age")) is None:
+        missing.append("age")
 
     complaint = str(result.get("chief_complaint") or "").strip().casefold()
     if complaint in {
@@ -651,6 +673,112 @@ def _appointment_detail_question(
     result: dict[str, Any],
     missing: list[str],
 ) -> str:
+    identity_missing = {"name", "age", "reason"}.intersection(missing)
+    if identity_missing:
+        labels = {
+            "English": {
+                "doctor": "which doctor you would like to see",
+                "time": "your preferred slot or time",
+                "name": "your name",
+                "age": "your age",
+                "reason": "the reason or symptom for your visit",
+            },
+            "Kannada": {
+                "doctor": "ನೀವು ಭೇಟಿಯಾಗಲು ಬಯಸುವ ವೈದ್ಯರು",
+                "time": "ನಿಮಗೆ ಬೇಕಾದ ಸಮಯ ಅಥವಾ ಸ್ಲಾಟ್",
+                "name": "ನಿಮ್ಮ ಹೆಸರು",
+                "age": "ನಿಮ್ಮ ವಯಸ್ಸು",
+                "reason": "ಭೇಟಿಯ ಕಾರಣ ಅಥವಾ ಲಕ್ಷಣ",
+            },
+            "Hindi": {
+                "doctor": "आप किस डॉक्टर से मिलना चाहते हैं",
+                "time": "आपका पसंदीदा समय या स्लॉट",
+                "name": "आपका नाम",
+                "age": "आपकी उम्र",
+                "reason": "मुलाक़ात का कारण या लक्षण",
+            },
+            "Tamil": {
+                "doctor": "நீங்கள் சந்திக்க விரும்பும் மருத்துவர்",
+                "time": "உங்கள் விருப்பமான நேரம் அல்லது ஸ்லாட்",
+                "name": "உங்கள் பெயர்",
+                "age": "உங்கள் வயது",
+                "reason": "வருகைக்கான காரணம் அல்லது அறிகுறி",
+            },
+            "Telugu": {
+                "doctor": "మీరు కలవాలనుకునే వైద్యుడు",
+                "time": "మీకు నచ్చిన సమయం లేదా స్లాట్",
+                "name": "మీ పేరు",
+                "age": "మీ వయస్సు",
+                "reason": "సందర్శనకు కారణం లేదా లక్షణం",
+            },
+            "Marathi": {
+                "doctor": "तुम्हाला भेटायचे असलेले डॉक्टर",
+                "time": "तुमची पसंतीची वेळ किंवा स्लॉट",
+                "name": "तुमचे नाव",
+                "age": "तुमचे वय",
+                "reason": "भेटीचे कारण किंवा लक्षण",
+            },
+            "Bengali": {
+                "doctor": "আপনি যে ডাক্তারকে দেখাতে চান",
+                "time": "আপনার পছন্দের সময় বা স্লট",
+                "name": "আপনার নাম",
+                "age": "আপনার বয়স",
+                "reason": "দেখানোর কারণ বা উপসর্গ",
+            },
+            "Gujarati": {
+                "doctor": "તમે જે ડૉક્ટરને મળવા માંગો છો",
+                "time": "તમારો પસંદગીનો સમય અથવા સ્લોટ",
+                "name": "તમારું નામ",
+                "age": "તમારી ઉંમર",
+                "reason": "મુલાકાતનું કારણ અથવા લક્ષણ",
+            },
+        }
+        prefixes = {
+            "English": "Sure, I can book it—please share ",
+            "Kannada": "ಖಂಡಿತ ಬುಕ್ ಮಾಡುತ್ತೇನೆ—ದಯವಿಟ್ಟು ",
+            "Hindi": "ज़रूर, बुक करने के लिए कृपया ",
+            "Tamil": "நிச்சயமாக முன்பதிவு செய்கிறேன்—தயவுசெய்து ",
+            "Telugu": "తప్పకుండా బుక్ చేస్తాను—దయచేసి ",
+            "Marathi": "नक्की बुक करतो—कृपया ",
+            "Bengali": "অবশ্যই বুক করব—দয়া করে ",
+            "Gujarati": "ચોક્કસ બુક કરીશ—કૃપા કરીને ",
+        }
+        suffixes = {
+            "English": ".",
+            "Kannada": " ತಿಳಿಸಿ.",
+            "Hindi": " बताइए।",
+            "Tamil": " தெரிவிக்கவும்.",
+            "Telugu": " చెప్పండి.",
+            "Marathi": " सांगा.",
+            "Bengali": " জানান।",
+            "Gujarati": " જણાવો.",
+        }
+        conjunctions = {
+            "English": " and ",
+            "Kannada": " ಮತ್ತು ",
+            "Hindi": " और ",
+            "Tamil": " மற்றும் ",
+            "Telugu": " మరియు ",
+            "Marathi": " आणि ",
+            "Bengali": " এবং ",
+            "Gujarati": " અને ",
+        }
+        language_labels = labels.get(language, labels["English"])
+        fields = [
+            language_labels[field]
+            for field in ("name", "age", "reason", "doctor", "time")
+            if field in missing
+        ]
+        if len(fields) > 1:
+            requested_details = ", ".join(fields[:-1]) + conjunctions.get(language, " and ") + fields[-1]
+        else:
+            requested_details = fields[0]
+        return (
+            prefixes.get(language, prefixes["English"])
+            + requested_details
+            + suffixes.get(language, suffixes["English"])
+        )
+
     if "doctor" in missing:
         prompts = {
             "Bengali": "আপনি কোন ডাক্তারকে দেখাতে চান?",
@@ -662,7 +790,7 @@ def _appointment_detail_question(
             "Telugu": "మీరు ఏ వైద్యుడిని కలవాలనుకుంటున్నారు?",
         }
         return prompts.get(language, "Which doctor would you like to see?")
-    if "time" in missing and "reason" not in missing:
+    if "time" in missing:
         prompts = {
             "Bengali": "কোন দিন ও সময় আপনার সুবিধা হবে?",
             "Gujarati": "તમારા માટે કયો દિવસ અને સમય અનુકૂળ રહેશે?",
@@ -678,14 +806,14 @@ def _appointment_detail_question(
     appointment_time = str(result.get("appointment_time") or "").strip()
     appointment_day = str(result.get("appointment_day") or "Today").strip().casefold()
     reason_prompts = {
-        "Bengali": "আপনার দেখানোর কারণ বা উপসর্গটি কী? চাইলে আপনার বয়সও বলতে পারেন।",
-        "English": "May I know the reason or symptom for your visit? You may also share your age if you wish.",
-        "Gujarati": "મુલાકાતનું કારણ અથવા લક્ષણ શું છે? ઇચ્છો તો તમારી ઉંમર પણ જણાવો.",
-        "Hindi": "आपकी मुलाक़ात का कारण या लक्षण क्या है? चाहें तो अपनी उम्र भी बताइए।",
-        "Kannada": "ನಿಮ್ಮ ಭೇಟಿಯ ಕಾರಣ ಅಥವಾ ಲಕ್ಷಣವೇನು? ಇಚ್ಛಿಸಿದರೆ ನಿಮ್ಮ ವಯಸ್ಸನ್ನೂ ತಿಳಿಸಿ.",
-        "Marathi": "भेटीचे कारण किंवा लक्षण काय आहे? तुम्हाला हवे असल्यास वयही सांगा.",
-        "Tamil": "உங்கள் வருகைக்கான காரணம் அல்லது அறிகுறி என்ன? விரும்பினால் வயதையும் தெரிவிக்கவும்.",
-        "Telugu": "మీ సందర్శనకు కారణం లేదా లక్షణం ఏమిటి? ఇష్టమైతే మీ వయస్సు కూడా చెప్పండి.",
+        "Bengali": "আপনার দেখানোর কারণ বা উপসর্গটি কী?",
+        "English": "May I know the reason or symptom for your visit?",
+        "Gujarati": "મુલાકાતનું કારણ અથવા લક્ષણ શું છે?",
+        "Hindi": "आपकी मुलाक़ात का कारण या लक्षण क्या है?",
+        "Kannada": "ನಿಮ್ಮ ಭೇಟಿಯ ಕಾರಣ ಅಥವಾ ಲಕ್ಷಣವೇನು?",
+        "Marathi": "भेटीचे कारण किंवा लक्षण काय आहे?",
+        "Tamil": "உங்கள் வருகைக்கான காரணம் அல்லது அறிகுறி என்ன?",
+        "Telugu": "మీ సందర్శనకు కారణం లేదా లక్షణం ఏమిటి?",
     }
     if doctor and appointment_time:
         day_words = {
@@ -712,7 +840,7 @@ def _appointment_detail_question(
         return f"{localized_intro.get(language, intro)}{reason_prompts.get(language, reason_prompts['English'])}"
     return reason_prompts.get(
         language,
-        "Before I confirm the appointment, may I know the reason or symptom for your visit? You may also share your age if you wish.",
+        "Before I confirm the appointment, may I know the reason or symptom for your visit?",
     )
 
 
@@ -795,6 +923,8 @@ def _make_call_entry(
         missing_labels = {
             "doctor": "doctor",
             "time": "preferred slot",
+            "name": "patient name",
+            "age": "age",
             "reason": "reason or symptom",
             "confirmation": "patient confirmation",
         }
@@ -901,8 +1031,7 @@ def _make_call_entry(
     name = str(result.get("patient_name") or "Unknown caller").strip()
     if not name or name.casefold() == "unknown":
         name = "Unknown caller"
-    age_value = result.get("age")
-    age = age_value if isinstance(age_value, int) and not isinstance(age_value, bool) and 0 < age_value < 125 else None
+    age = _normalize_patient_age(result.get("age"))
     initials = "".join(part[0] for part in name.split()[:2]).upper() or "VC"
     digits = re.sub(r"\D", "", caller_phone)
     masked_phone = f"+{digits[:2]} {digits[2:6]}X XXXXX" if len(digits) >= 10 else "Phone caller"
