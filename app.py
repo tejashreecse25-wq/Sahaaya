@@ -430,9 +430,12 @@ def _classify_request(transcript: str, caller_phone: str, language_code: str) ->
     client = genai.Client(api_key=api_key)
     schedule = _doctor_schedule_snapshot()
     language_names = ", ".join(LANGUAGE_CODES)
+    detected_language = _normalize_language(None, language_code)
     prompt = f"""
-You are classifying a patient request transcribed from a phone call. The caller may be
-elderly. Supported languages are {language_names}. Return ONLY a JSON object with:
+You are Sahaaya, a warm, caring human receptionist at a Bengaluru clinic speaking on the
+phone with an elderly patient in {detected_language} (in native script). Speak naturally
+in 1-2 short, polite sentences; never sound like a form or checklist. Supported languages
+are {language_names}. Return ONLY a JSON object with:
 intent (one of "Appointment Booked", "Slot-Full / Rescheduled",
 "Appointment Details Needed", "Medicine Refill", "Urgent Triage"),
 language (one supported language name), patient_name (string or
@@ -445,6 +448,14 @@ status), confirmation (warm concise spoken response in the caller's language),
 guardian_update (concise English SMS/WhatsApp message), urgent (boolean).
 
 Rules:
+- If the patient greets you or makes small talk, greet them warmly and ask how they are
+  feeling or which doctor they need.
+- Mention real availability naturally using only the live schedule below. If a doctor is
+  full today, empathetically offer a listed open slot on another day; if there are open
+  slots today, offer one.
+- Gather missing booking details gradually and conversationally. Ask for one missing
+  detail at a time; never present a multi-item checklist.
+- Keep `confirmation` warm, natural, and brief in {detected_language} in its native script.
 - Available doctors and current schedule/capacity:
 {json.dumps(schedule, ensure_ascii=False)}
 - NEVER say a doctor is full if `booked < capacity` (e.g. Dr. Ramesh Shetty is 4/6 with 2 slots open today—offer today's open slot, NOT tomorrow's!). Only say full when `booked >= capacity` (such as Dr. Kavitha Rao at 6/6).
@@ -456,10 +467,9 @@ Rules:
   the patient's age, and an actual reason or symptom (for example, knee pain, fever, or a
   general check-up).
 - If any required detail is missing from the transcript, set intent to
-  "Appointment Details Needed", do not claim a booking, and ask for the missing detail in
-  the caller's language in one short sentence. If the patient's name, age, or reason is
-  missing, ask for exactly those missing details. Never book with "Unknown caller" or
-  substitute "Voice consultation" for a reason.
+  "Appointment Details Needed", do not claim a booking, and ask for one missing detail
+  naturally in the caller's language. Never book with "Unknown caller" or substitute
+  "Voice consultation" for a reason.
 - Only set chief_complaint to a reason the caller actually stated; do not infer one.
 - Never invent a doctor or claim a booking unless that doctor exists in the schedule.
 - For a full doctor, offer the listed next_slot. Book it only if the transcript explicitly
@@ -516,8 +526,10 @@ def _generate_live_voice_turn(
     conversation_context = _combined_conversation_context(history, transcript)
     language_names = ", ".join([*LANGUAGE_CODES, "English"])
     prompt = f"""
-You are Sahaaya, a warm, natural, multi-turn hospital voice receptionist speaking
-directly with an older patient. Continue the conversation using the supplied history.
+You are Sahaaya, a warm, caring human receptionist at a Bengaluru clinic speaking on the
+phone with an elderly patient in {detected_language} (in native script). Speak naturally
+in 1-2 short, polite sentences; never sound like a form or checklist. Continue the
+conversation using the supplied history.
 Support Kannada, Hindi, Tamil, Telugu, Marathi, Bengali, Gujarati, and English,
 including code-mixed speech. Supported language names: {language_names}.
 Detected language: {detected_language}.
@@ -526,6 +538,7 @@ Return ONLY a JSON object with:
 - reply_text: a concise, warm reply in the patient's native script
 - language: one supported language name
 - done: boolean
+- should_book: boolean
 - structured_result: an object with the same fields as the call classifier:
   intent ("Appointment Booked", "Slot-Full / Rescheduled", "Appointment Details Needed",
   "Medicine Refill", or "Urgent Triage"), language, patient_name, age, doctor, appointment_day,
@@ -534,19 +547,30 @@ Return ONLY a JSON object with:
 
 Conversation rules:
 - You MUST write `reply_text` in the patient's detected language (`{detected_language}` in native script, e.g. Hindi Devanagari or Kannada script)—NEVER reply in English unless the detected language is English. Use the conversation history to remember what the patient already asked (such as which doctor they requested) and complete multi-turn slot confirmation when they say yes/confirm.
-- Ask one clear question at a time. Gather missing details naturally and negotiate
-  alternatives conversationally; do not make the patient type or repeat known details.
+- If the patient says "Hi", "Namaskara", or makes small talk, greet them warmly (for
+  example, "Hello! How may I help you today?") and ask how they are feeling or which
+  doctor they need.
+- Check the live `DOCTOR_SLOTS` below and mention real availability naturally. If Dr.
+  Kavitha Rao is 6/6 full today, empathetically offer tomorrow's listed open slot; if
+  Dr. Ramesh Shetty has open slots today, offer one of those.
+- Ask one clear question at a time. Gather missing booking details (doctor, preferred
+  time, patient name, age, and reason) gradually and conversationally across turns.
+  Never interrogate the patient with a five-item list, and do not make them repeat known
+  details.
 - Before an appointment can be marked booked, the conversation history must establish
   all five: exact doctor name, specific preferred/accepted slot time, patient's real name,
   patient's age, and actual reason or symptom (for example, knee pain, fever, or a general
   check-up). Use the current turn AND all conversation history to fill these fields.
-- Even if the patient says yes/confirm/book it, if any required field is missing set
-  done=false and intent to "Appointment Details Needed"; do not claim a booking or consume
-  a slot. Ask for exactly the missing fields in one short sentence, in native script for
-  the detected language `{detected_language}`.
-- If the patient's name, age, or reason is missing from the current turn and history, ask
-  for those exact missing details before booking. Never book as "Unknown caller"; never
-  treat age as optional, infer age, or use "Voice consultation" as a reason.
+- Set `should_book = true` ONLY when the patient has requested or confirmed booking and
+  doctor, preferred_time, patient_name, age, and reason have all been shared across the
+  conversation history, with a specific live slot accepted. Otherwise set it to false.
+  Never book as "Unknown caller"; never treat age as optional, infer age, or use "Voice
+  consultation" as a reason.
+- If any required field is missing, set done=false and intent to
+  "Appointment Details Needed"; do not claim a booking or consume a slot. Ask for just one
+  missing detail in a short, natural question in native script for `{detected_language}`.
+- When `should_book` is true, confirm the booking warmly in {detected_language} in its
+  native script.
 - When a reason is provided in a later turn, extract that actual reason into
   `chief_complaint`; carry forward the patient's real name and age from earlier turns.
 - Never use "Voice consultation", "Appointment requested", or another placeholder as a
@@ -611,6 +635,8 @@ Combined chronological history and current transcript (use this to extract every
         raise RuntimeError("Live voice response is missing structured call data.")
     if not isinstance(result.get("done"), bool):
         raise RuntimeError("Live voice response returned an invalid completion state.")
+    if not isinstance(result.get("should_book"), bool):
+        raise RuntimeError("Live voice response returned an invalid booking state.")
     return result
 
 
@@ -681,182 +707,6 @@ def _missing_appointment_details(result: dict[str, Any]) -> list[str]:
     }:
         missing.append("reason")
     return missing
-
-
-def _appointment_detail_question(
-    language: str,
-    result: dict[str, Any],
-    missing: list[str],
-) -> str:
-    identity_missing = {"name", "age", "reason"}.intersection(missing)
-    if identity_missing:
-        labels = {
-            "English": {
-                "doctor": "which doctor you would like to see",
-                "time": "your preferred slot or time",
-                "name": "your name",
-                "age": "your age",
-                "reason": "the reason or symptom for your visit",
-            },
-            "Kannada": {
-                "doctor": "ನೀವು ಭೇಟಿಯಾಗಲು ಬಯಸುವ ವೈದ್ಯರು",
-                "time": "ನಿಮಗೆ ಬೇಕಾದ ಸಮಯ ಅಥವಾ ಸ್ಲಾಟ್",
-                "name": "ನಿಮ್ಮ ಹೆಸರು",
-                "age": "ನಿಮ್ಮ ವಯಸ್ಸು",
-                "reason": "ಭೇಟಿಯ ಕಾರಣ ಅಥವಾ ಲಕ್ಷಣ",
-            },
-            "Hindi": {
-                "doctor": "आप किस डॉक्टर से मिलना चाहते हैं",
-                "time": "आपका पसंदीदा समय या स्लॉट",
-                "name": "आपका नाम",
-                "age": "आपकी उम्र",
-                "reason": "मुलाक़ात का कारण या लक्षण",
-            },
-            "Tamil": {
-                "doctor": "நீங்கள் சந்திக்க விரும்பும் மருத்துவர்",
-                "time": "உங்கள் விருப்பமான நேரம் அல்லது ஸ்லாட்",
-                "name": "உங்கள் பெயர்",
-                "age": "உங்கள் வயது",
-                "reason": "வருகைக்கான காரணம் அல்லது அறிகுறி",
-            },
-            "Telugu": {
-                "doctor": "మీరు కలవాలనుకునే వైద్యుడు",
-                "time": "మీకు నచ్చిన సమయం లేదా స్లాట్",
-                "name": "మీ పేరు",
-                "age": "మీ వయస్సు",
-                "reason": "సందర్శనకు కారణం లేదా లక్షణం",
-            },
-            "Marathi": {
-                "doctor": "तुम्हाला भेटायचे असलेले डॉक्टर",
-                "time": "तुमची पसंतीची वेळ किंवा स्लॉट",
-                "name": "तुमचे नाव",
-                "age": "तुमचे वय",
-                "reason": "भेटीचे कारण किंवा लक्षण",
-            },
-            "Bengali": {
-                "doctor": "আপনি যে ডাক্তারকে দেখাতে চান",
-                "time": "আপনার পছন্দের সময় বা স্লট",
-                "name": "আপনার নাম",
-                "age": "আপনার বয়স",
-                "reason": "দেখানোর কারণ বা উপসর্গ",
-            },
-            "Gujarati": {
-                "doctor": "તમે જે ડૉક્ટરને મળવા માંગો છો",
-                "time": "તમારો પસંદગીનો સમય અથવા સ્લોટ",
-                "name": "તમારું નામ",
-                "age": "તમારી ઉંમર",
-                "reason": "મુલાકાતનું કારણ અથવા લક્ષણ",
-            },
-        }
-        prefixes = {
-            "English": "Sure, I can book it—please share ",
-            "Kannada": "ಖಂಡಿತ ಬುಕ್ ಮಾಡುತ್ತೇನೆ—ದಯವಿಟ್ಟು ",
-            "Hindi": "ज़रूर, बुक करने के लिए कृपया ",
-            "Tamil": "நிச்சயமாக முன்பதிவு செய்கிறேன்—தயவுசெய்து ",
-            "Telugu": "తప్పకుండా బుక్ చేస్తాను—దయచేసి ",
-            "Marathi": "नक्की बुक करतो—कृपया ",
-            "Bengali": "অবশ্যই বুক করব—দয়া করে ",
-            "Gujarati": "ચોક્કસ બુક કરીશ—કૃપા કરીને ",
-        }
-        suffixes = {
-            "English": ".",
-            "Kannada": " ತಿಳಿಸಿ.",
-            "Hindi": " बताइए।",
-            "Tamil": " தெரிவிக்கவும்.",
-            "Telugu": " చెప్పండి.",
-            "Marathi": " सांगा.",
-            "Bengali": " জানান।",
-            "Gujarati": " જણાવો.",
-        }
-        conjunctions = {
-            "English": " and ",
-            "Kannada": " ಮತ್ತು ",
-            "Hindi": " और ",
-            "Tamil": " மற்றும் ",
-            "Telugu": " మరియు ",
-            "Marathi": " आणि ",
-            "Bengali": " এবং ",
-            "Gujarati": " અને ",
-        }
-        language_labels = labels.get(language, labels["English"])
-        fields = [
-            language_labels[field]
-            for field in ("name", "age", "reason", "doctor", "time")
-            if field in missing
-        ]
-        if len(fields) > 1:
-            requested_details = ", ".join(fields[:-1]) + conjunctions.get(language, " and ") + fields[-1]
-        else:
-            requested_details = fields[0]
-        return (
-            prefixes.get(language, prefixes["English"])
-            + requested_details
-            + suffixes.get(language, suffixes["English"])
-        )
-
-    if "doctor" in missing:
-        prompts = {
-            "Bengali": "আপনি কোন ডাক্তারকে দেখাতে চান?",
-            "Gujarati": "તમે કયા ડૉક્ટરને મળવા માંગો છો?",
-            "Hindi": "आप किस डॉक्टर से मिलना चाहेंगे?",
-            "Kannada": "ನೀವು ಯಾವ ವೈದ್ಯರನ್ನು ಭೇಟಿಯಾಗಲು ಬಯಸುತ್ತೀರಿ?",
-            "Marathi": "तुम्हाला कोणत्या डॉक्टरांना भेटायचे आहे?",
-            "Tamil": "நீங்கள் எந்த மருத்துவரைச் சந்திக்க விரும்புகிறீர்கள்?",
-            "Telugu": "మీరు ఏ వైద్యుడిని కలవాలనుకుంటున్నారు?",
-        }
-        return prompts.get(language, "Which doctor would you like to see?")
-    if "time" in missing:
-        prompts = {
-            "Bengali": "কোন দিন ও সময় আপনার সুবিধা হবে?",
-            "Gujarati": "તમારા માટે કયો દિવસ અને સમય અનુકૂળ રહેશે?",
-            "Hindi": "आपके लिए कौन-सा दिन और समय ठीक रहेगा?",
-            "Kannada": "ನಿಮಗೆ ಯಾವ ದಿನ ಮತ್ತು ಸಮಯ ಅನುಕೂಲವಾಗುತ್ತದೆ?",
-            "Marathi": "तुमच्यासाठी कोणता दिवस आणि वेळ सोयीची आहे?",
-            "Tamil": "உங்களுக்கு எந்த நாள் மற்றும் நேரம் வசதியாக இருக்கும்?",
-            "Telugu": "మీకు ఏ రోజు, ఏ సమయం అనుకూలంగా ఉంటుంది?",
-        }
-        return prompts.get(language, "What day and time would you prefer?")
-
-    doctor = _normalize_doctor(result.get("doctor"))
-    appointment_time = str(result.get("appointment_time") or "").strip()
-    appointment_day = str(result.get("appointment_day") or "Today").strip().casefold()
-    reason_prompts = {
-        "Bengali": "আপনার দেখানোর কারণ বা উপসর্গটি কী?",
-        "English": "May I know the reason or symptom for your visit?",
-        "Gujarati": "મુલાકાતનું કારણ અથવા લક્ષણ શું છે?",
-        "Hindi": "आपकी मुलाक़ात का कारण या लक्षण क्या है?",
-        "Kannada": "ನಿಮ್ಮ ಭೇಟಿಯ ಕಾರಣ ಅಥವಾ ಲಕ್ಷಣವೇನು?",
-        "Marathi": "भेटीचे कारण किंवा लक्षण काय आहे?",
-        "Tamil": "உங்கள் வருகைக்கான காரணம் அல்லது அறிகுறி என்ன?",
-        "Telugu": "మీ సందర్శనకు కారణం లేదా లక్షణం ఏమిటి?",
-    }
-    if doctor and appointment_time:
-        day_words = {
-            "Bengali": "আজ" if appointment_day == "today" else "আগামীকাল",
-            "English": appointment_day,
-            "Gujarati": "આજે" if appointment_day == "today" else "આવતીકાલે",
-            "Hindi": "आज" if appointment_day == "today" else "कल",
-            "Kannada": "ಇಂದು" if appointment_day == "today" else "ನಾಳೆ",
-            "Marathi": "आज" if appointment_day == "today" else "उद्या",
-            "Tamil": "இன்று" if appointment_day == "today" else "நாளை",
-            "Telugu": "ఈరోజు" if appointment_day == "today" else "రేపు",
-        }
-        day = day_words.get(language, appointment_day)
-        intro = f"Sure, I have a slot with {doctor} at {appointment_time} {day}. "
-        localized_intro = {
-            "Bengali": f"নিশ্চয়ই, {day} {appointment_time}-এ {doctor}-এর সময় আছে। ",
-            "Gujarati": f"ચોક્કસ, {day} {appointment_time} વાગ્યે {doctor} માટે સમય છે. ",
-            "Hindi": f"ज़रूर, {day} {appointment_time} बजे {doctor} के साथ समय है। ",
-            "Kannada": f"ಖಂಡಿತ, {day} {appointment_time}ಕ್ಕೆ {doctor} ಅವರ ಸಮಯ ಲಭ್ಯವಿದೆ. ",
-            "Marathi": f"नक्की, {day} {appointment_time} वाजता {doctor} यांची वेळ उपलब्ध आहे. ",
-            "Tamil": f"நிச்சயமாக, {day} {appointment_time} மணிக்கு {doctor}-ஐ சந்திக்க நேரம் உள்ளது. ",
-            "Telugu": f"తప్పకుండా, {day} {appointment_time}కు {doctor}ను కలిసే సమయం ఉంది. ",
-        }
-        return f"{localized_intro.get(language, intro)}{reason_prompts.get(language, reason_prompts['English'])}"
-    return reason_prompts.get(
-        language,
-        "Before I confirm the appointment, may I know the reason or symptom for your visit?",
-    )
 
 
 def _time_from_slot(slot: str) -> str:
@@ -981,75 +831,6 @@ def _resolve_time_preference(
     return None
 
 
-def _time_preference_followup(
-    language: str,
-    doctor: str | None,
-    day: str | None,
-    appointment_time: str | None,
-    exact_match: bool = False,
-    time_was_explicit: bool = False,
-) -> str:
-    day_words = {
-        "Bengali": {"Today": "আজ", "Tomorrow": "আগামীকাল"},
-        "English": {"Today": "today", "Tomorrow": "tomorrow"},
-        "Gujarati": {"Today": "આજે", "Tomorrow": "આવતીકાલે"},
-        "Hindi": {"Today": "आज", "Tomorrow": "कल"},
-        "Kannada": {"Today": "ಇಂದು", "Tomorrow": "ನಾಳೆ"},
-        "Marathi": {"Today": "आज", "Tomorrow": "उद्या"},
-        "Tamil": {"Today": "இன்று", "Tomorrow": "நாளை"},
-        "Telugu": {"Today": "ఈరోజు", "Tomorrow": "రేపు"},
-    }
-    localized_day = day_words.get(language, day_words["English"]).get(day or "", "")
-    if doctor and day and appointment_time:
-        if exact_match:
-            templates = {
-                "Bengali": f"{localized_day} {appointment_time}-এ {doctor}-এর সময়টি কি নিশ্চিত করব?",
-                "English": f"I have {doctor} available {localized_day} at {appointment_time}. Shall I confirm this slot?",
-                "Gujarati": f"{localized_day} {appointment_time} વાગ્યે {doctor} માટેનો સમય નિશ્ચિત કરું?",
-                "Hindi": f"{localized_day} {appointment_time} पर {doctor} का समय है। क्या मैं यह स्लॉट पक्का कर दूँ?",
-                "Kannada": f"{localized_day} {appointment_time}ಕ್ಕೆ {doctor} ಅವರ ಸಮಯ ಲಭ್ಯವಿದೆ. ಈ ಸ್ಲಾಟ್ ಖಚಿತಪಡಿಸಬೇಕೇ?",
-                "Marathi": f"{localized_day} {appointment_time} वाजता {doctor} यांची वेळ आहे. हा स्लॉट निश्चित करू का?",
-                "Tamil": f"{localized_day} {appointment_time} மணிக்கு {doctor}-ஐ சந்திக்க நேரம் உள்ளது. இந்த நேரத்தை உறுதிப்படுத்தவா?",
-                "Telugu": f"{localized_day} {appointment_time}కు {doctor} అందుబాటులో ఉన్నారు. ఈ స్లాట్‌ను ఖరారు చేయనా?",
-            }
-            return templates.get(language, templates["English"])
-        if time_was_explicit:
-            templates = {
-                "Bengali": f"আপনার বলা নির্দিষ্ট সময়টি নেই। {localized_day} {appointment_time}-এ {doctor}-এর একটি স্লট খালি আছে—এটি কি আপনার সুবিধা হবে?",
-                "English": f"The exact time you mentioned isn't listed. {doctor} has {localized_day} at {appointment_time} available—would that work?",
-                "Gujarati": f"તમે જણાવેલો ચોક્કસ સમય ઉપલબ્ધ નથી. {localized_day} {appointment_time} વાગ્યે {doctor} માટે સમય ખાલી છે—શું તે અનુકૂળ રહેશે?",
-                "Hindi": f"आपके बताए समय पर स्लॉट उपलब्ध नहीं है। {localized_day} {appointment_time} पर {doctor} का समय खाली है—क्या यह ठीक रहेगा?",
-                "Kannada": f"ನೀವು ಹೇಳಿದ ನಿಖರ ಸಮಯ ಲಭ್ಯವಿಲ್ಲ. {localized_day} {appointment_time}ಕ್ಕೆ {doctor} ಅವರ ಸಮಯ ಖಾಲಿ ಇದೆ—ಇದು ಸರಿಹೋಗುತ್ತದೆಯೇ?",
-                "Marathi": f"तुम्ही सांगितलेल्या वेळेची जागा उपलब्ध नाही. {localized_day} {appointment_time} वाजता {doctor} यांची वेळ उपलब्ध आहे—ती चालेल का?",
-                "Tamil": f"நீங்கள் கேட்ட நேரம் கிடைக்கவில்லை. {localized_day} {appointment_time} மணிக்கு {doctor}-ஐ சந்திக்க நேரம் உள்ளது—அது சரியாக இருக்குமா?",
-                "Telugu": f"మీరు చెప్పిన సమయానికి స్లాట్ లేదు. {localized_day} {appointment_time}కు {doctor} అందుబాటులో ఉన్నారు—ఆ సమయం సరిపోతుందా?",
-            }
-        else:
-            templates = {
-                "Bengali": f"{localized_day} {appointment_time}-এ {doctor}-এর একটি স্লট খালি আছে—এটি কি আপনার সুবিধা হবে?",
-                "English": f"{doctor} has a slot available {localized_day} at {appointment_time}. Would that work?",
-                "Gujarati": f"{localized_day} {appointment_time} વાગ્યે {doctor} માટે સમય ખાલી છે—શું તે અનુકૂળ રહેશે?",
-                "Hindi": f"{localized_day} {appointment_time} पर {doctor} का समय खाली है—क्या यह ठीक रहेगा?",
-                "Kannada": f"{localized_day} {appointment_time}ಕ್ಕೆ {doctor} ಅವರ ಸಮಯ ಖಾಲಿ ಇದೆ—ಇದು ಸರಿಹೋಗುತ್ತದೆಯೇ?",
-                "Marathi": f"{localized_day} {appointment_time} वाजता {doctor} यांची वेळ उपलब्ध आहे—ती चालेल का?",
-                "Tamil": f"{localized_day} {appointment_time} மணிக்கு {doctor}-ஐ சந்திக்க நேரம் உள்ளது—அது சரியாக இருக்குமா?",
-                "Telugu": f"{localized_day} {appointment_time}కు {doctor} అందుబాటులో ఉన్నారు—ఆ సమయం సరిపోతుందా?",
-            }
-        return templates.get(language, templates["English"])
-
-    templates = {
-        "Bengali": "এই ডাক্তারের জন্য ওই দিনে কোনো সময় খালি নেই। অন্য কোনো দিন দেখব কি?",
-        "English": "There are no available slots for that doctor on that day. Would you like me to check another day?",
-        "Gujarati": "તે દિવસે આ ડૉક્ટર માટે સમય ખાલી નથી. બીજા કોઈ દિવસ તપાસું?",
-        "Hindi": "उस दिन इस डॉक्टर के लिए कोई स्लॉट खाली नहीं है। क्या मैं किसी दूसरे दिन के लिए देखूँ?",
-        "Kannada": "ಆ ದಿನ ಈ ವೈದ್ಯರ ಬಳಿ ಸಮಯ ಲಭ್ಯವಿಲ್ಲ. ಬೇರೆ ದಿನ ಪರಿಶೀಲಿಸಬೇಕೇ?",
-        "Marathi": "त्या दिवशी या डॉक्टरांसाठी वेळ उपलब्ध नाही. दुसरा दिवस तपासू का?",
-        "Tamil": "அன்று இந்த மருத்துவருக்கு நேரம் இல்லை. வேறு நாளைப் பார்க்கவா?",
-        "Telugu": "ఆ రోజు ఈ వైద్యుడికి స్లాట్ లేదు. మరో రోజుకు చూడనా?",
-    }
-    return templates.get(language, templates["English"])
-
-
 def _reserve_next_day_slot(
     doctor: dict[str, Any],
     preferred_time: str | None = None,
@@ -1145,12 +926,6 @@ def _make_call_entry(
         detail = "Not booked · Please provide " + ", ".join(
             missing_labels[item] for item in appointment_missing
         )
-        if appointment_missing != ["confirmation"]:
-            confirmation_override = _appointment_detail_question(
-                language,
-                result,
-                appointment_missing,
-            )
 
     if not appointment_pending and not urgent and category != "refill" and intent in {
         "Appointment Booked",
@@ -1512,15 +1287,15 @@ async def _process_voice_turn(
     if os.getenv("VOICE_TURN_DEBUG", "").strip().casefold() in {"1", "true", "yes"}:
         print("VOICE_TURN DEBUG:", history, parsed_json)
 
-    reply_text = turn_result.get("reply_text") or turn_result.get("reply_spoken")
+    reply_text = turn_result.get("reply_text")
     if not isinstance(reply_text, str) or not reply_text.strip():
         raise HTTPException(status_code=502, detail="Sahaaya returned an empty voice reply.")
     reply_text = reply_text.strip()
     done = turn_result["done"]
+    should_book = turn_result["should_book"]
     structured_result = turn_result["structured_result"]
     appointment_intent = str(structured_result.get("intent") or "").strip()
     time_preference = _extract_time_preference(normalized_history, transcript)
-    slot_followup: str | None = None
     if (
         time_preference is not None
         and appointment_intent in {
@@ -1544,25 +1319,9 @@ async def _process_voice_turn(
             if exact_match:
                 structured_result["appointment_day"] = day
                 structured_result["appointment_time"] = appointment_time
-                slot_followup = _time_preference_followup(
-                    detected_language,
-                    doctor_name,
-                    day,
-                    appointment_time,
-                    exact_match=True,
-                )
-                if not done:
-                    structured_result["intent"] = "Appointment Details Needed"
             else:
                 structured_result["appointment_day"] = None
                 structured_result["appointment_time"] = None
-                slot_followup = _time_preference_followup(
-                    detected_language,
-                    doctor_name,
-                    day,
-                    appointment_time,
-                    time_was_explicit=time_preference["time"] is not None,
-                )
                 done = False
                 structured_result["intent"] = "Appointment Details Needed"
         else:
@@ -1570,52 +1329,24 @@ async def _process_voice_turn(
             structured_result["intent"] = "Appointment Details Needed"
             structured_result["appointment_day"] = None
             structured_result["appointment_time"] = None
-            slot_followup = _time_preference_followup(
-                detected_language,
-                doctor_name,
-                time_preference["day"],
-                None,
-            )
     if appointment_intent in {
         "Appointment Booked",
         "Slot-Full / Rescheduled",
         "Appointment Details Needed",
     } and structured_result.get("urgent") is not True:
         missing_details = _missing_appointment_details(structured_result)
-        if (
-            structured_result.get("intent") == "Appointment Details Needed"
-            or missing_details
-        ):
+        booking_ready = (
+            should_book
+            and not missing_details
+            and appointment_intent in {"Appointment Booked", "Slot-Full / Rescheduled"}
+        )
+        if booking_ready:
+            done = True
+            if structured_result.get("intent") == "Appointment Details Needed":
+                structured_result["intent"] = "Appointment Booked"
+        else:
             done = False
             structured_result["intent"] = "Appointment Details Needed"
-            if missing_details:
-                missing_without_time = [
-                    detail for detail in missing_details if detail != "time"
-                ]
-                if time_preference is not None and "time" in missing_details:
-                    if missing_without_time:
-                        reply_text = _appointment_detail_question(
-                            detected_language,
-                            structured_result,
-                            missing_without_time,
-                        )
-                    elif slot_followup is not None:
-                        reply_text = slot_followup
-                    else:
-                        reply_text = _time_preference_followup(
-                            detected_language,
-                            _normalize_doctor(structured_result.get("doctor")),
-                            time_preference["day"],
-                            None,
-                        )
-                else:
-                    reply_text = _appointment_detail_question(
-                        detected_language,
-                        structured_result,
-                        missing_details,
-                    )
-            elif slot_followup is not None:
-                reply_text = slot_followup
     call_entry: dict[str, Any] | None = None
 
     if done:
