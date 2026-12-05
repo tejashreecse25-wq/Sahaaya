@@ -89,6 +89,9 @@ DOCTOR_SLOTS: dict[str, dict[str, Any]] = {
     },
 }
 
+DOCTOR_ROSTER: dict[str, list[dict[str, Any]]] = {
+    name: [] for name in DOCTOR_SLOTS
+}
 CALL_LOGS: list[dict[str, Any]] = []
 STATE_LOCK = threading.RLock()
 TTS_CACHE: dict[tuple[str, str], str] = {}
@@ -635,7 +638,7 @@ Combined chronological history and current transcript (use this to extract every
         raise RuntimeError("Live voice response is missing structured call data.")
     if not isinstance(result.get("done"), bool):
         raise RuntimeError("Live voice response returned an invalid completion state.")
-    if not isinstance(result.get("should_book"), bool):
+    if "should_book" in result and not isinstance(result["should_book"], bool):
         raise RuntimeError("Live voice response returned an invalid booking state.")
     return result
 
@@ -707,6 +710,33 @@ def _missing_appointment_details(result: dict[str, Any]) -> list[str]:
     }:
         missing.append("reason")
     return missing
+
+
+def _reply_confirms_booking(reply_text: str) -> bool:
+    text = " ".join(reply_text.casefold().split())
+    confirmation_phrases = (
+        "ಯಶಸ್ವಿಯಾಗಿ ಬುಕ್ ಆಗಿದೆ",
+        "ಬುಕ್ ಆಗಿದೆ",
+        "बुक हो गया है",
+        "बुक कर दिया",
+        "successfully booked",
+        "appointment is booked",
+        "appointment booked",
+        "booked",
+        "confirmed",
+    )
+    for phrase in confirmation_phrases:
+        start = text.find(phrase)
+        while start >= 0:
+            preceding_text = text[max(0, start - 32):start]
+            if not re.search(
+                r"\b(?:not|never|cannot|can't|isn't|wasn't|hasn't|has not)\b"
+                r"(?:\s+\w+){0,2}\s*$",
+                preceding_text,
+            ):
+                return True
+            start = text.find(phrase, start + len(phrase))
+    return False
 
 
 def _time_from_slot(slot: str) -> str:
@@ -1093,6 +1123,20 @@ def _make_call_entry(
         "notification_status": "pending",
         "intent": intent,
     }
+    if category == "appointment" and doctor_name and appointment_day and appointment_time:
+        with STATE_LOCK:
+            DOCTOR_ROSTER[doctor_name].append({
+                "id": call_entry["id"],
+                "name": name,
+                "patient_name": name,
+                "age": age,
+                "language": language,
+                "doctorId": doctor_id,
+                "date": appointment_day,
+                "time": appointment_time,
+                "reason": call_entry["chiefComplaint"],
+                "status": "Scheduled",
+            })
     return call_entry, spoken_confirmation, guardian_update, guardian_phone
 
 
@@ -1189,10 +1233,15 @@ def get_calls() -> JSONResponse:
     with STATE_LOCK:
         calls_snapshot = [dict(call) for call in CALL_LOGS]
         slots_snapshot = _doctor_schedule_snapshot()
+        roster_snapshot = {
+            doctor: [dict(appointment) for appointment in appointments]
+            for doctor, appointments in DOCTOR_ROSTER.items()
+        }
         reminders_snapshot = [dict(reminder) for reminder in MEDICATION_REMINDERS]
     return JSONResponse({
         "calls": calls_snapshot,
         "doctor_slots": slots_snapshot,
+        "doctor_roster": roster_snapshot,
         "medication_reminders": reminders_snapshot,
     })
 
@@ -1292,17 +1341,80 @@ async def _process_voice_turn(
         raise HTTPException(status_code=502, detail="Sahaaya returned an empty voice reply.")
     reply_text = reply_text.strip()
     done = turn_result["done"]
-    should_book = turn_result["should_book"]
     structured_result = turn_result["structured_result"]
+    appointment_fields = {
+        "patient_name": ("patient_name", "name"),
+        "age": ("age",),
+        "doctor": ("doctor",),
+        "chief_complaint": ("chief_complaint", "reason"),
+        "appointment_day": ("appointment_day", "day"),
+        "appointment_time": ("appointment_time", "preferred_time", "slot"),
+    }
+    for field, aliases in appointment_fields.items():
+        if structured_result.get(field) not in (None, ""):
+            continue
+        for source in (structured_result, turn_result):
+            value = next(
+                (
+                    source[alias]
+                    for alias in aliases
+                    if source.get(alias) not in (None, "")
+                ),
+                None,
+            )
+            if value is not None:
+                structured_result[field] = value
+                break
+
+    slot_value = next(
+        (
+            source[key]
+            for source in (turn_result, structured_result)
+            for key in ("slot", "preferred_time", "appointment_time")
+            if isinstance(source.get(key), str) and source[key].strip()
+        ),
+        None,
+    )
+    if slot_value:
+        day_match = re.search(r"\b(Today|Tomorrow)\b", slot_value, flags=re.IGNORECASE)
+        time_match = re.search(
+            r"\b\d{1,2}:\d{2}\s*[AP]M\b",
+            slot_value,
+            flags=re.IGNORECASE,
+        )
+        if day_match:
+            structured_result["appointment_day"] = day_match.group(1).title()
+        if time_match:
+            structured_result["appointment_time"] = time_match.group(0).upper()
+
     appointment_intent = str(structured_result.get("intent") or "").strip()
+    appointment_intents = {
+        "Appointment Booked",
+        "Slot-Full / Rescheduled",
+        "Appointment Details Needed",
+    }
+    action = str(
+        turn_result.get("action") or structured_result.get("action") or ""
+    ).strip().casefold()
+    should_book = (
+        turn_result.get("should_book") is True
+        or action == "book"
+        or _reply_confirms_booking(reply_text)
+    )
+    if (
+        should_book
+        and structured_result.get("urgent") is not True
+        and appointment_intent not in appointment_intents
+        and appointment_intent not in {"Medicine Refill", "Urgent Triage"}
+        and _normalize_doctor(structured_result.get("doctor")) is not None
+    ):
+        structured_result["intent"] = "Appointment Booked"
+        appointment_intent = "Appointment Booked"
+
     time_preference = _extract_time_preference(normalized_history, transcript)
     if (
         time_preference is not None
-        and appointment_intent in {
-            "Appointment Booked",
-            "Slot-Full / Rescheduled",
-            "Appointment Details Needed",
-        }
+        and appointment_intent in appointment_intents
         and structured_result.get("urgent") is not True
     ):
         structured_result["preferred_time"] = (
@@ -1329,16 +1441,11 @@ async def _process_voice_turn(
             structured_result["intent"] = "Appointment Details Needed"
             structured_result["appointment_day"] = None
             structured_result["appointment_time"] = None
-    if appointment_intent in {
-        "Appointment Booked",
-        "Slot-Full / Rescheduled",
-        "Appointment Details Needed",
-    } and structured_result.get("urgent") is not True:
+    if appointment_intent in appointment_intents and structured_result.get("urgent") is not True:
         missing_details = _missing_appointment_details(structured_result)
         booking_ready = (
             should_book
             and not missing_details
-            and appointment_intent in {"Appointment Booked", "Slot-Full / Rescheduled"}
         )
         if booking_ready:
             done = True
