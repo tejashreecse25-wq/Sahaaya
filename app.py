@@ -60,27 +60,32 @@ DOCTOR_SLOTS: dict[str, dict[str, Any]] = {
     "Dr. Ramesh Shetty": {
         "id": "shetty", "department": "Orthopedics", "booked": 4,
         "capacity": 6, "booked_tomorrow": 0, "next_slot": "Tomorrow 9:00 AM",
-        "next_slots": ["Tomorrow 9:30 AM", "Tomorrow 10:00 AM"], "active_today": True,
+        "next_slots": ["Tomorrow 9:30 AM", "Tomorrow 10:00 AM"],
+        "open_today_slots": ["Today 4:30 PM", "Today 5:00 PM"], "active_today": True,
     },
     "Dr. Kavitha Rao": {
         "id": "rao", "department": "General Medicine", "booked": 6,
         "capacity": 6, "booked_tomorrow": 1, "next_slot": "Tomorrow 11:00 AM",
-        "next_slots": ["Tomorrow 11:30 AM", "Tomorrow 12:00 PM"], "active_today": True,
+        "next_slots": ["Tomorrow 11:30 AM", "Tomorrow 12:00 PM"],
+        "open_today_slots": [], "active_today": True,
     },
     "Dr. Arvind Nair": {
         "id": "nair", "department": "Cardiology", "booked": 3,
         "capacity": 5, "booked_tomorrow": 0, "next_slot": "Tomorrow 9:30 AM",
-        "next_slots": ["Tomorrow 10:00 AM", "Tomorrow 10:30 AM"], "active_today": True,
+        "next_slots": ["Tomorrow 10:00 AM", "Tomorrow 10:30 AM"],
+        "open_today_slots": ["Today 4:00 PM", "Today 4:30 PM"], "active_today": True,
     },
     "Dr. Deshmukh": {
         "id": "deshmukh", "department": "Orthopedics", "booked": 0,
         "capacity": 6, "booked_tomorrow": 1, "next_slot": "Tomorrow 11:30 AM",
-        "next_slots": ["Tomorrow 12:00 PM", "Tomorrow 12:30 PM"], "active_today": False,
+        "next_slots": ["Tomorrow 12:00 PM", "Tomorrow 12:30 PM"],
+        "open_today_slots": [], "active_today": False,
     },
     "Dr. Shah": {
         "id": "shah", "department": "Outpatient Care", "booked": 0,
         "capacity": 5, "booked_tomorrow": 1, "next_slot": "Tomorrow 10:45 AM",
-        "next_slots": ["Tomorrow 11:15 AM", "Tomorrow 11:45 AM"], "active_today": False,
+        "next_slots": ["Tomorrow 11:15 AM", "Tomorrow 11:45 AM"],
+        "open_today_slots": [], "active_today": False,
     },
 }
 
@@ -411,7 +416,13 @@ def _transcribe_audio(
 
 def _doctor_schedule_snapshot() -> dict[str, dict[str, Any]]:
     with STATE_LOCK:
-        return {name: dict(schedule) for name, schedule in DOCTOR_SLOTS.items()}
+        return {
+            name: {
+                key: value.copy() if isinstance(value, list) else value
+                for key, value in schedule.items()
+            }
+            for name, schedule in DOCTOR_SLOTS.items()
+        }
 
 
 def _classify_request(transcript: str, caller_phone: str, language_code: str) -> dict[str, Any]:
@@ -435,8 +446,10 @@ guardian_update (concise English SMS/WhatsApp message), urgent (boolean).
 Rules:
 - Available doctors and current schedule/capacity:
 {json.dumps(schedule, ensure_ascii=False)}
+- NEVER say a doctor is full if `booked < capacity` (e.g. Dr. Ramesh Shetty is 4/6 with 2 slots open today—offer today's open slot, NOT tomorrow's!). Only say full when `booked >= capacity` (such as Dr. Kavitha Rao at 6/6).
 - Only book when the transcript requests an appointment. Select a doctor from this
   schedule and honor its current capacity and listed next slots; never invent availability.
+- When a doctor has open_today_slots, offer and book one of those slots for a Today request.
 - Never invent a doctor or claim a booking unless that doctor exists in the schedule.
 - For a full doctor, offer the listed next_slot. Book it only if the transcript explicitly
   authorizes or accepts that alternative; otherwise create a priority waitlist alert.
@@ -479,6 +492,7 @@ def _generate_live_voice_turn(
     detected_language: str,
 ) -> dict[str, Any]:
     client = genai.Client(api_key=_required_env("GEMINI_API_KEY"))
+    schedule = _doctor_schedule_snapshot()
     language_names = ", ".join([*LANGUAGE_CODES, "English"])
     prompt = f"""
 You are Sahaaya, a warm, natural, multi-turn hospital voice receptionist speaking
@@ -502,7 +516,11 @@ Conversation rules:
 - Ask one clear question at a time. Gather missing details naturally and negotiate
   alternatives conversationally; do not make the patient type or repeat known details.
 - Never invent a doctor, appointment slot, patient detail, or completed action. Use
-  only the live availability below. Never book a full slot without the patient's
+  only the live availability below. NEVER say a doctor is full if `booked < capacity`
+  (e.g. Dr. Ramesh Shetty is 4/6 with 2 slots open today—offer today's open slot, NOT
+  tomorrow's!). Only say full when `booked >= capacity` (such as Dr. Kavitha Rao at 6/6).
+  When open_today_slots is non-empty, offer and book one of those slots for a Today request.
+  Never book a full slot without the patient's
   explicit acceptance of a listed alternative.
 - For a refill, record the request; do not claim that medicine was dispensed.
 - For urgent symptoms, do not diagnose or give treatment advice. Acknowledge the
@@ -519,7 +537,7 @@ Conversation rules:
 - Keep reply_text short enough to be comfortably spoken aloud.
 
 Live doctor slots and capacity:
-{json.dumps(_doctor_schedule_snapshot(), ensure_ascii=False)}
+{json.dumps(schedule, ensure_ascii=False)}
 Sarvam detected language code: {language_code}
 Conversation history (patient and sahaaya turns):
 {json.dumps(history, ensure_ascii=False)}
@@ -696,12 +714,15 @@ def _make_call_entry(
                         detail = "Next available slot checked · Booking completed during the call"
                 else:
                     appointment_day = requested_day
-                    appointment_time = str(result.get("appointment_time") or "").strip() or "10:00 AM"
                     if requested_day == "Today":
+                        open_today_slots = doctor.get("open_today_slots", [])
+                        if open_today_slots:
+                            appointment_time = _time_from_slot(str(open_today_slots.pop(0)))
+                        else:
+                            appointment_time = str(result.get("appointment_time") or "").strip() or "10:00 AM"
                         doctor["booked"] += 1
-                        if doctor["booked"] >= doctor["capacity"]:
-                            doctor["next_slot"] = "Tomorrow 9:00 AM"
                     else:
+                        appointment_time = str(result.get("appointment_time") or "").strip() or "10:00 AM"
                         doctor["booked_tomorrow"] += 1
                     summary = (
                         f"Booked: {doctor['department']} — {doctor_name}, "
@@ -798,6 +819,13 @@ def _send_guardian_message(
     return str(message_response.sid)
 
 
+def _is_unverified_guardian_number_error(error: Exception) -> bool:
+    if str(getattr(error, "code", "")) == "21608":
+        return True
+    message = str(error).casefold()
+    return "verified" in message and ("recipient" in message or "phone number" in message)
+
+
 def _process_recording(recording_url: str, caller_phone: str) -> str:
     for name in (
         "TWILIO_ACCOUNT_SID",
@@ -822,7 +850,12 @@ def _process_recording(recording_url: str, caller_phone: str) -> str:
 
     try:
         message_sid = _send_guardian_message(guardian_phone, guardian_update)
-    except (TwilioException, RuntimeError, requests.RequestException):
+    except (TwilioException, RuntimeError, requests.RequestException) as exc:
+        if isinstance(exc, TwilioException) and _is_unverified_guardian_number_error(exc):
+            logger.info("Guardian SMS logged in demo mode for processed call %s.", call_entry["id"])
+            with STATE_LOCK:
+                call_entry["notification_status"] = "Guardian SMS Logged (Demo)"
+            return confirmation
         logger.exception("Guardian notification failed for processed call %s.", call_entry["id"])
         with STATE_LOCK:
             call_entry["notification_status"] = "failed"
@@ -849,7 +882,7 @@ def dashboard() -> HTMLResponse:
 def get_calls() -> JSONResponse:
     with STATE_LOCK:
         calls_snapshot = [dict(call) for call in CALL_LOGS]
-        slots_snapshot = {name: dict(schedule) for name, schedule in DOCTOR_SLOTS.items()}
+        slots_snapshot = _doctor_schedule_snapshot()
         reminders_snapshot = [dict(reminder) for reminder in MEDICATION_REMINDERS]
     return JSONResponse({
         "calls": calls_snapshot,
@@ -976,11 +1009,16 @@ async def _process_voice_turn(
             message_sid = await run_in_threadpool(
                 _send_guardian_message, guardian_phone, guardian_update
             )
-        except (TwilioException, RuntimeError, requests.RequestException):
-            logger.exception("Guardian notification failed for voice call %s.", call_entry["id"])
-            print(traceback.format_exc())
-            with STATE_LOCK:
-                call_entry["notification_status"] = "failed"
+        except (TwilioException, RuntimeError, requests.RequestException) as exc:
+            if isinstance(exc, TwilioException) and _is_unverified_guardian_number_error(exc):
+                logger.info("Guardian SMS logged in demo mode for voice call %s.", call_entry["id"])
+                with STATE_LOCK:
+                    call_entry["notification_status"] = "Guardian SMS Logged (Demo)"
+            else:
+                logger.exception("Guardian notification failed for voice call %s.", call_entry["id"])
+                print(traceback.format_exc())
+                with STATE_LOCK:
+                    call_entry["notification_status"] = "failed"
         else:
             with STATE_LOCK:
                 call_entry["notification_status"] = "sent"

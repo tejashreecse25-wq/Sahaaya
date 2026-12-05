@@ -999,14 +999,16 @@
             </div>
           </div>
           <div class="mt-4 flex flex-wrap items-center gap-2">
-            ${call.notification_status === "failed"
-              ? '<span class="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">⚠ Guardian notification failed</span>'
-              : call.notification_status === "pending"
-                ? '<span class="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">Guardian notification pending</span>'
-                : `<span class="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-800">
-                  <span>✓ Guardian Notified (WhatsApp/SMS)</span>
-                  <span class="border-l border-emerald-200 pl-2 font-semibold text-emerald-700">${escapeHTML(call.guardian)}</span>
-                </span>`}
+            ${call.notification_status === "Guardian SMS Logged (Demo)"
+              ? '<span class="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-800">✓ Guardian SMS Logged (Demo)</span>'
+              : call.notification_status === "failed"
+                ? '<span class="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">⚠ Guardian notification failed</span>'
+                : call.notification_status === "pending"
+                  ? '<span class="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">Guardian notification pending</span>'
+                  : `<span class="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-800">
+                    <span>✓ Guardian Notified (WhatsApp/SMS)</span>
+                    <span class="border-l border-emerald-200 pl-2 font-semibold text-emerald-700">${escapeHTML(call.guardian)}</span>
+                  </span>`}
           <div class="mt-5 flex flex-wrap items-center gap-1 border-t border-slate-100 pt-4">
             ${call.actions.map(action => actions[action]).join("")}
             <span class="ml-auto inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1.5 text-[10px] font-semibold text-slate-500">
@@ -1133,7 +1135,13 @@
             <td class="px-5 py-4">
               <div class="flex min-w-[145px] flex-col items-start gap-1.5">
                 <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">✓ Voice AI Booked</span>
-                <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">✓ Guardian Notified</span>
+                ${booking.guardianStatus === "Guardian SMS Logged (Demo)"
+                  ? '<span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">✓ Guardian SMS Logged (Demo)</span>'
+                  : booking.guardianStatus === "failed"
+                    ? '<span class="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800">⚠ Guardian notification failed</span>'
+                    : booking.guardianStatus === "pending"
+                      ? '<span class="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800">Guardian notification pending</span>'
+                      : '<span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">✓ Guardian Notified</span>'}
               </div>
             </td>
             <td class="whitespace-nowrap px-5 py-4">
@@ -1275,7 +1283,8 @@
       doctors.forEach(doctor => {
         const liveSlot = Object.values(slotData).find(slot => slot.id === doctor.id);
         if (!liveSlot) return;
-        const booked = Number(liveSlot.booked) + (simulatedTodayBookings[doctor.id] || 0);
+        const simulatedBooked = simulatedTodayBookings[doctor.id] || 0;
+        const booked = Number(liveSlot.booked) + simulatedBooked;
         if (Number.isFinite(booked) && doctor.booked !== booked) {
           doctor.booked = booked;
           changed = true;
@@ -1288,6 +1297,23 @@
         if (liveSlot.next_slot && doctor.nextSlot !== String(liveSlot.next_slot)) {
           doctor.nextSlot = String(liveSlot.next_slot);
           changed = true;
+        }
+        if (Array.isArray(liveSlot.open_today_slots)) {
+          const openTimes = liveSlot.open_today_slots
+            .slice(simulatedBooked)
+            .map(slot => String(slot).replace(/^Today\s+/i, ""));
+          if (JSON.stringify(doctor.openTimes) !== JSON.stringify(openTimes)) {
+            doctor.openTimes = openTimes;
+            changed = true;
+          }
+        }
+        if (Array.isArray(liveSlot.next_slots)) {
+          const nextDayOpenTimes = liveSlot.next_slots
+            .map(slot => String(slot).replace(/^Tomorrow\s+/i, ""));
+          if (JSON.stringify(doctor.nextDayOpenTimes) !== JSON.stringify(nextDayOpenTimes)) {
+            doctor.nextDayOpenTimes = nextDayOpenTimes;
+            changed = true;
+          }
         }
         if (typeof liveSlot.active_today === "boolean" && doctor.activeToday !== liveSlot.active_today) {
           doctor.activeToday = liveSlot.active_today;
@@ -1341,6 +1367,11 @@
 
           if (adapted.category === "appointment" && adapted.doctorId && adapted.appointmentDay && adapted.appointmentTime) {
             const bookingId = String(record.id);
+            const existingBooking = bookings.find(booking => booking.id === `api-${bookingId}`);
+            if (existingBooking && existingBooking.guardianStatus !== adapted.notification_status) {
+              existingBooking.guardianStatus = adapted.notification_status;
+              changed = true;
+            }
             if (!apiBookingIds.has(bookingId)) {
               bookings.push({
                 id: `api-${bookingId}`,
@@ -1351,7 +1382,8 @@
                 age: adapted.age,
                 language: adapted.language,
                 reason: adapted.chiefComplaint,
-                status: "Scheduled"
+                status: "Scheduled",
+                guardianStatus: adapted.notification_status
               });
               apiBookingIds.add(bookingId);
               changed = true;
@@ -1364,6 +1396,7 @@
         if (changed) {
           render();
           if (activeView === "schedules") renderDoctorRoster();
+          else renderDoctorCards();
         }
         if (remindersChanged) renderReminders();
       } catch (error) {
@@ -2170,6 +2203,8 @@
       if (wasViewingSchedules) {
         if (bookedDoctorId) selectedDoctor = bookedDoctorId;
         setView("schedules");
+      } else {
+        renderDoctorCards();
       } else {
         document.getElementById("search-input").value = "";
         searchTerm = "";
