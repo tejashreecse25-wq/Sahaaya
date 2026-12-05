@@ -496,6 +496,15 @@ Rules:
     return result
 
 
+def _combined_conversation_context(
+    history: list[dict[str, str]],
+    transcript: str,
+) -> str:
+    turns = [f"{turn['role']}: {turn['text']}" for turn in history]
+    turns.append(f"patient: {transcript}")
+    return "\n".join(turns)
+
+
 def _generate_live_voice_turn(
     history: list[dict[str, str]],
     transcript: str,
@@ -504,6 +513,7 @@ def _generate_live_voice_turn(
 ) -> dict[str, Any]:
     client = genai.Client(api_key=_required_env("GEMINI_API_KEY"))
     schedule = _doctor_schedule_snapshot()
+    conversation_context = _combined_conversation_context(history, transcript)
     language_names = ", ".join([*LANGUAGE_CODES, "English"])
     prompt = f"""
 You are Sahaaya, a warm, natural, multi-turn hospital voice receptionist speaking
@@ -544,6 +554,9 @@ Conversation rules:
 - Set `appointment_time` only when a specific live slot has been requested or accepted.
   If the slot is not known yet, leave it null and ask for the preferred slot; never invent
   a default time.
+- If a time or day was already stated in the current turn or history, do not ask again
+  generically which day and time. Use that preference; if the exact time is unavailable,
+  offer a specific listed slot and wait for the patient's acceptance.
 - Never invent a doctor, appointment slot, patient detail, or completed action. Use
   only the live availability below. NEVER say a doctor is full if `booked < capacity`
   (e.g. Dr. Ramesh Shetty is 4/6 with 2 slots open today—offer today's open slot, NOT
@@ -572,6 +585,8 @@ Conversation history (patient and sahaaya turns):
 {json.dumps(history, ensure_ascii=False)}
 New caller transcript:
 {transcript}
+Combined chronological history and current transcript (use this to extract every required field):
+{conversation_context}
 """
     try:
         response = client.models.generate_content(
@@ -849,14 +864,213 @@ def _time_from_slot(slot: str) -> str:
     return match.group(1).upper() if match else slot.strip()
 
 
-def _reserve_next_day_slot(doctor: dict[str, Any]) -> str | None:
-    next_slot = doctor.get("next_slot")
-    if not next_slot:
+def _extract_time_preference(
+    history: list[dict[str, str]],
+    transcript: str,
+) -> dict[str, str | None] | None:
+    combined_text = _combined_conversation_context(history, transcript)
+    time_matches = list(re.finditer(
+        r"(?<!\d)(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*"
+        r"(?P<period>am|pm|a\.m\.|p\.m\.)(?![a-z])",
+        combined_text,
+        flags=re.IGNORECASE,
+    ))
+    period_matches = list(re.finditer(
+        r"\b(?P<period>morning|afternoon|evening)\b",
+        combined_text,
+        flags=re.IGNORECASE,
+    ))
+    day_matches = list(re.finditer(
+        r"\b(?P<day>today|tomorrow|ivattu|naale|aaj|kal)\b|(?P<kn>ಇಂದು|ನಾಳೆ)|(?P<hi>आज|कल)",
+        combined_text,
+        flags=re.IGNORECASE,
+    ))
+    has_time_indicator = bool(time_matches or period_matches)
+    has_day_indicator = bool(day_matches or re.search(r"ಗಂಟೆ|ಬಜೆ", combined_text))
+    if not has_time_indicator and not has_day_indicator:
         return None
-    appointment_time = _time_from_slot(str(next_slot))
+
+    normalized_time: str | None = None
+    phrase: str | None = None
+    if time_matches:
+        match = time_matches[-1]
+        hour = int(match.group("hour"))
+        minute = int(match.group("minute") or "0")
+        period = match.group("period").replace(".", "").upper()
+        if 1 <= hour <= 12 and 0 <= minute <= 59:
+            normalized_time = f"{hour}:{minute:02d} {period}"
+        phrase = match.group(0)
+    elif period_matches:
+        phrase = period_matches[-1].group(0)
+
+    day: str | None = None
+    if day_matches:
+        day_match = day_matches[-1]
+        day_token = next(value for value in day_match.groupdict().values() if value)
+        day = "Tomorrow" if day_token.casefold() in {
+            "tomorrow", "naale", "kal", "ನಾಳೆ", "कल",
+        } else "Today"
+        phrase = f"{day} {phrase}" if phrase else day
+    elif has_day_indicator:
+        phrase = phrase or "the requested day"
+
+    return {
+        "day": day,
+        "time": normalized_time,
+        "period": (
+            period_matches[-1].group("period").casefold()
+            if period_matches and normalized_time is None
+            else None
+        ),
+        "phrase": phrase,
+    }
+
+
+def _available_slots_for_day(doctor_name: str, day: str) -> list[str]:
+    with STATE_LOCK:
+        doctor = DOCTOR_SLOTS.get(doctor_name)
+        if doctor is None:
+            return []
+        if day == "Today":
+            if doctor["booked"] >= doctor["capacity"]:
+                return []
+            return [str(slot) for slot in doctor.get("open_today_slots", [])]
+        next_slot = doctor.get("next_slot")
+        return (
+            ([str(next_slot)] if next_slot else [])
+            + [str(slot) for slot in doctor.get("next_slots", [])]
+        )
+
+
+def _resolve_time_preference(
+    doctor_name: str,
+    preference: dict[str, str | None],
+) -> tuple[str, str, bool] | None:
+    days = [preference["day"]] if preference["day"] else ["Today", "Tomorrow"]
+    if preference["day"] == "Today":
+        days.append("Tomorrow")
+    elif preference["day"] == "Tomorrow":
+        days.append("Today")
+
+    candidates = [
+        (day, slot)
+        for day in days
+        for slot in _available_slots_for_day(doctor_name, day)
+    ]
+    requested_time = preference["time"]
+    if requested_time:
+        exact_candidates = [
+            (day, slot)
+            for day, slot in candidates
+            if not preference["day"] or day == preference["day"]
+        ]
+        for day, slot in exact_candidates:
+            if _time_from_slot(slot).casefold() == requested_time.casefold():
+                return day, _time_from_slot(slot), True
+
+    requested_period = preference["period"]
+    if requested_period in {"morning", "afternoon", "evening"}:
+        meridiem = "AM" if requested_period == "morning" else "PM"
+        for day, slot in candidates:
+            if _time_from_slot(slot).endswith(meridiem):
+                return day, _time_from_slot(slot), False
+
+    if candidates:
+        day, slot = candidates[0]
+        return day, _time_from_slot(slot), False
+    return None
+
+
+def _time_preference_followup(
+    language: str,
+    doctor: str | None,
+    day: str | None,
+    appointment_time: str | None,
+    exact_match: bool = False,
+    time_was_explicit: bool = False,
+) -> str:
+    day_words = {
+        "Bengali": {"Today": "আজ", "Tomorrow": "আগামীকাল"},
+        "English": {"Today": "today", "Tomorrow": "tomorrow"},
+        "Gujarati": {"Today": "આજે", "Tomorrow": "આવતીકાલે"},
+        "Hindi": {"Today": "आज", "Tomorrow": "कल"},
+        "Kannada": {"Today": "ಇಂದು", "Tomorrow": "ನಾಳೆ"},
+        "Marathi": {"Today": "आज", "Tomorrow": "उद्या"},
+        "Tamil": {"Today": "இன்று", "Tomorrow": "நாளை"},
+        "Telugu": {"Today": "ఈరోజు", "Tomorrow": "రేపు"},
+    }
+    localized_day = day_words.get(language, day_words["English"]).get(day or "", "")
+    if doctor and day and appointment_time:
+        if exact_match:
+            templates = {
+                "Bengali": f"{localized_day} {appointment_time}-এ {doctor}-এর সময়টি কি নিশ্চিত করব?",
+                "English": f"I have {doctor} available {localized_day} at {appointment_time}. Shall I confirm this slot?",
+                "Gujarati": f"{localized_day} {appointment_time} વાગ્યે {doctor} માટેનો સમય નિશ્ચિત કરું?",
+                "Hindi": f"{localized_day} {appointment_time} पर {doctor} का समय है। क्या मैं यह स्लॉट पक्का कर दूँ?",
+                "Kannada": f"{localized_day} {appointment_time}ಕ್ಕೆ {doctor} ಅವರ ಸಮಯ ಲಭ್ಯವಿದೆ. ಈ ಸ್ಲಾಟ್ ಖಚಿತಪಡಿಸಬೇಕೇ?",
+                "Marathi": f"{localized_day} {appointment_time} वाजता {doctor} यांची वेळ आहे. हा स्लॉट निश्चित करू का?",
+                "Tamil": f"{localized_day} {appointment_time} மணிக்கு {doctor}-ஐ சந்திக்க நேரம் உள்ளது. இந்த நேரத்தை உறுதிப்படுத்தவா?",
+                "Telugu": f"{localized_day} {appointment_time}కు {doctor} అందుబాటులో ఉన్నారు. ఈ స్లాట్‌ను ఖరారు చేయనా?",
+            }
+            return templates.get(language, templates["English"])
+        if time_was_explicit:
+            templates = {
+                "Bengali": f"আপনার বলা নির্দিষ্ট সময়টি নেই। {localized_day} {appointment_time}-এ {doctor}-এর একটি স্লট খালি আছে—এটি কি আপনার সুবিধা হবে?",
+                "English": f"The exact time you mentioned isn't listed. {doctor} has {localized_day} at {appointment_time} available—would that work?",
+                "Gujarati": f"તમે જણાવેલો ચોક્કસ સમય ઉપલબ્ધ નથી. {localized_day} {appointment_time} વાગ્યે {doctor} માટે સમય ખાલી છે—શું તે અનુકૂળ રહેશે?",
+                "Hindi": f"आपके बताए समय पर स्लॉट उपलब्ध नहीं है। {localized_day} {appointment_time} पर {doctor} का समय खाली है—क्या यह ठीक रहेगा?",
+                "Kannada": f"ನೀವು ಹೇಳಿದ ನಿಖರ ಸಮಯ ಲಭ್ಯವಿಲ್ಲ. {localized_day} {appointment_time}ಕ್ಕೆ {doctor} ಅವರ ಸಮಯ ಖಾಲಿ ಇದೆ—ಇದು ಸರಿಹೋಗುತ್ತದೆಯೇ?",
+                "Marathi": f"तुम्ही सांगितलेल्या वेळेची जागा उपलब्ध नाही. {localized_day} {appointment_time} वाजता {doctor} यांची वेळ उपलब्ध आहे—ती चालेल का?",
+                "Tamil": f"நீங்கள் கேட்ட நேரம் கிடைக்கவில்லை. {localized_day} {appointment_time} மணிக்கு {doctor}-ஐ சந்திக்க நேரம் உள்ளது—அது சரியாக இருக்குமா?",
+                "Telugu": f"మీరు చెప్పిన సమయానికి స్లాట్ లేదు. {localized_day} {appointment_time}కు {doctor} అందుబాటులో ఉన్నారు—ఆ సమయం సరిపోతుందా?",
+            }
+        else:
+            templates = {
+                "Bengali": f"{localized_day} {appointment_time}-এ {doctor}-এর একটি স্লট খালি আছে—এটি কি আপনার সুবিধা হবে?",
+                "English": f"{doctor} has a slot available {localized_day} at {appointment_time}. Would that work?",
+                "Gujarati": f"{localized_day} {appointment_time} વાગ્યે {doctor} માટે સમય ખાલી છે—શું તે અનુકૂળ રહેશે?",
+                "Hindi": f"{localized_day} {appointment_time} पर {doctor} का समय खाली है—क्या यह ठीक रहेगा?",
+                "Kannada": f"{localized_day} {appointment_time}ಕ್ಕೆ {doctor} ಅವರ ಸಮಯ ಖಾಲಿ ಇದೆ—ಇದು ಸರಿಹೋಗುತ್ತದೆಯೇ?",
+                "Marathi": f"{localized_day} {appointment_time} वाजता {doctor} यांची वेळ उपलब्ध आहे—ती चालेल का?",
+                "Tamil": f"{localized_day} {appointment_time} மணிக்கு {doctor}-ஐ சந்திக்க நேரம் உள்ளது—அது சரியாக இருக்குமா?",
+                "Telugu": f"{localized_day} {appointment_time}కు {doctor} అందుబాటులో ఉన్నారు—ఆ సమయం సరిపోతుందా?",
+            }
+        return templates.get(language, templates["English"])
+
+    templates = {
+        "Bengali": "এই ডাক্তারের জন্য ওই দিনে কোনো সময় খালি নেই। অন্য কোনো দিন দেখব কি?",
+        "English": "There are no available slots for that doctor on that day. Would you like me to check another day?",
+        "Gujarati": "તે દિવસે આ ડૉક્ટર માટે સમય ખાલી નથી. બીજા કોઈ દિવસ તપાસું?",
+        "Hindi": "उस दिन इस डॉक्टर के लिए कोई स्लॉट खाली नहीं है। क्या मैं किसी दूसरे दिन के लिए देखूँ?",
+        "Kannada": "ಆ ದಿನ ಈ ವೈದ್ಯರ ಬಳಿ ಸಮಯ ಲಭ್ಯವಿಲ್ಲ. ಬೇರೆ ದಿನ ಪರಿಶೀಲಿಸಬೇಕೇ?",
+        "Marathi": "त्या दिवशी या डॉक्टरांसाठी वेळ उपलब्ध नाही. दुसरा दिवस तपासू का?",
+        "Tamil": "அன்று இந்த மருத்துவருக்கு நேரம் இல்லை. வேறு நாளைப் பார்க்கவா?",
+        "Telugu": "ఆ రోజు ఈ వైద్యుడికి స్లాట్ లేదు. మరో రోజుకు చూడనా?",
+    }
+    return templates.get(language, templates["English"])
+
+
+def _reserve_next_day_slot(
+    doctor: dict[str, Any],
+    preferred_time: str | None = None,
+) -> str | None:
+    slots = ([str(doctor["next_slot"])] if doctor.get("next_slot") else []) + [
+        str(slot) for slot in doctor.get("next_slots", [])
+    ]
+    if not slots:
+        return None
+    preferred = _time_from_slot(preferred_time or "").casefold()
+    selected_index = next(
+        (
+            index for index, slot in enumerate(slots)
+            if preferred and _time_from_slot(slot).casefold() == preferred
+        ),
+        0,
+    )
+    appointment_time = _time_from_slot(slots.pop(selected_index))
     doctor["booked_tomorrow"] += 1
-    future_slots = doctor.get("next_slots", [])
-    doctor["next_slot"] = str(future_slots.pop(0)) if future_slots else None
+    doctor["next_slot"] = slots.pop(0) if slots else None
+    doctor["next_slots"] = slots
     return appointment_time
 
 
@@ -959,7 +1173,10 @@ def _make_call_entry(
                     slot_full = True
                     if accepted_alternative and doctor.get("next_slot"):
                         appointment_day = "Tomorrow"
-                        appointment_time = _reserve_next_day_slot(doctor)
+                        appointment_time = _reserve_next_day_slot(
+                            doctor,
+                            str(result.get("appointment_time") or ""),
+                        )
                         if appointment_time is None:
                             raise RuntimeError(f"No alternative slot remains for {doctor_name}.")
                         category = "appointment"
@@ -986,7 +1203,10 @@ def _make_call_entry(
                             "Your request has been added for priority follow-up."
                         )
                 elif requested_day == "Tomorrow":
-                    appointment_time = _reserve_next_day_slot(doctor)
+                    appointment_time = _reserve_next_day_slot(
+                        doctor,
+                        str(result.get("appointment_time") or ""),
+                    )
                     if appointment_time is None:
                         slot_full = True
                         category, urgent = "urgent", True
@@ -1010,7 +1230,21 @@ def _make_call_entry(
                     if requested_day == "Today":
                         open_today_slots = doctor.get("open_today_slots", [])
                         if open_today_slots:
-                            appointment_time = _time_from_slot(str(open_today_slots.pop(0)))
+                            preferred_time = _time_from_slot(
+                                str(result.get("appointment_time") or "")
+                            ).casefold()
+                            slot_index = next(
+                                (
+                                    index
+                                    for index, slot in enumerate(open_today_slots)
+                                    if preferred_time
+                                    and _time_from_slot(str(slot)).casefold() == preferred_time
+                                ),
+                                0,
+                            )
+                            appointment_time = _time_from_slot(
+                                str(open_today_slots.pop(slot_index))
+                            )
                         else:
                             appointment_time = str(result.get("appointment_time") or "").strip() or "10:00 AM"
                         doctor["booked"] += 1
@@ -1274,6 +1508,10 @@ async def _process_voice_turn(
             detail=f"Sahaaya could not prepare a voice reply: {exc}",
         ) from exc
 
+    parsed_json = turn_result
+    if os.getenv("VOICE_TURN_DEBUG", "").strip().casefold() in {"1", "true", "yes"}:
+        print("VOICE_TURN DEBUG:", history, parsed_json)
+
     reply_text = turn_result.get("reply_text") or turn_result.get("reply_spoken")
     if not isinstance(reply_text, str) or not reply_text.strip():
         raise HTTPException(status_code=502, detail="Sahaaya returned an empty voice reply.")
@@ -1281,21 +1519,103 @@ async def _process_voice_turn(
     done = turn_result["done"]
     structured_result = turn_result["structured_result"]
     appointment_intent = str(structured_result.get("intent") or "").strip()
+    time_preference = _extract_time_preference(normalized_history, transcript)
+    slot_followup: str | None = None
+    if (
+        time_preference is not None
+        and appointment_intent in {
+            "Appointment Booked",
+            "Slot-Full / Rescheduled",
+            "Appointment Details Needed",
+        }
+        and structured_result.get("urgent") is not True
+    ):
+        structured_result["preferred_time"] = (
+            time_preference["phrase"] or time_preference["time"] or "the requested time"
+        )
+        doctor_name = _normalize_doctor(structured_result.get("doctor"))
+        resolved_slot = (
+            _resolve_time_preference(doctor_name, time_preference)
+            if doctor_name is not None
+            else None
+        )
+        if resolved_slot is not None:
+            day, appointment_time, exact_match = resolved_slot
+            if exact_match:
+                structured_result["appointment_day"] = day
+                structured_result["appointment_time"] = appointment_time
+                slot_followup = _time_preference_followup(
+                    detected_language,
+                    doctor_name,
+                    day,
+                    appointment_time,
+                    exact_match=True,
+                )
+                if not done:
+                    structured_result["intent"] = "Appointment Details Needed"
+            else:
+                structured_result["appointment_day"] = None
+                structured_result["appointment_time"] = None
+                slot_followup = _time_preference_followup(
+                    detected_language,
+                    doctor_name,
+                    day,
+                    appointment_time,
+                    time_was_explicit=time_preference["time"] is not None,
+                )
+                done = False
+                structured_result["intent"] = "Appointment Details Needed"
+        else:
+            done = False
+            structured_result["intent"] = "Appointment Details Needed"
+            structured_result["appointment_day"] = None
+            structured_result["appointment_time"] = None
+            slot_followup = _time_preference_followup(
+                detected_language,
+                doctor_name,
+                time_preference["day"],
+                None,
+            )
     if appointment_intent in {
         "Appointment Booked",
         "Slot-Full / Rescheduled",
         "Appointment Details Needed",
     } and structured_result.get("urgent") is not True:
         missing_details = _missing_appointment_details(structured_result)
-        if appointment_intent == "Appointment Details Needed" or missing_details:
+        if (
+            structured_result.get("intent") == "Appointment Details Needed"
+            or missing_details
+        ):
             done = False
             structured_result["intent"] = "Appointment Details Needed"
             if missing_details:
-                reply_text = _appointment_detail_question(
-                    detected_language,
-                    structured_result,
-                    missing_details,
-                )
+                missing_without_time = [
+                    detail for detail in missing_details if detail != "time"
+                ]
+                if time_preference is not None and "time" in missing_details:
+                    if missing_without_time:
+                        reply_text = _appointment_detail_question(
+                            detected_language,
+                            structured_result,
+                            missing_without_time,
+                        )
+                    elif slot_followup is not None:
+                        reply_text = slot_followup
+                    else:
+                        reply_text = _time_preference_followup(
+                            detected_language,
+                            _normalize_doctor(structured_result.get("doctor")),
+                            time_preference["day"],
+                            None,
+                        )
+                else:
+                    reply_text = _appointment_detail_question(
+                        detected_language,
+                        structured_result,
+                        missing_details,
+                    )
+            elif slot_followup is not None:
+                reply_text = slot_followup
     call_entry: dict[str, Any] | None = None
 
     if done:
