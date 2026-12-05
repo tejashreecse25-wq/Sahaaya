@@ -2204,12 +2204,11 @@
         if (bookedDoctorId) selectedDoctor = bookedDoctorId;
         setView("schedules");
       } else {
-        renderDoctorCards();
-      } else {
         document.getElementById("search-input").value = "";
         searchTerm = "";
         setLanguage("all");
         setCategory("all");
+        renderDoctorCards();
       }
       showToast(`${scenario.label.replace(/^[✓⚠]\s*/, "")} · Guardian automatically notified via WhatsApp/SMS.`);
     });
