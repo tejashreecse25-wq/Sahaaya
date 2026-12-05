@@ -137,6 +137,17 @@ LANGUAGE_CODES = {
     "Gujarati": "gu-IN",
 }
 
+VOICE_LANGUAGES = {
+    "kn-in": ("Kannada", "kn-IN"),
+    "hi-in": ("Hindi", "hi-IN"),
+    "ta-in": ("Tamil", "ta-IN"),
+    "te-in": ("Telugu", "te-IN"),
+    "mr-in": ("Marathi", "mr-IN"),
+    "bn-in": ("Bengali", "bn-IN"),
+    "gu-in": ("Gujarati", "gu-IN"),
+    "en-in": ("English", "en-IN"),
+}
+
 REMINDER_PROMPTS = {
     "Kannada": "ನಮಸ್ಕಾರ. ಇದು ನಿಮ್ಮ ಔಷಧಿ ನೆನಪಿಸುವ ಕರೆ. ನಿಮ್ಮ ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿದ್ದರೆ 1 ಒತ್ತಿರಿ. ತೆಗೆದುಕೊಳ್ಳದಿದ್ದರೆ 2 ಒತ್ತಿರಿ.",
     "Hindi": "नमस्ते। यह आपकी दवा लेने की याद दिलाने के लिए कॉल है। अगर आपने अपनी गोली ले ली है, तो 1 दबाएँ। अगर नहीं ली है, तो 2 दबाएँ।",
@@ -528,6 +539,8 @@ New caller transcript:
 
 
 def _normalize_language(value: Any, sarvam_code: str) -> str:
+    if str(value).strip().casefold() == "english" or sarvam_code.casefold().startswith("en-in"):
+        return "English"
     for language in LANGUAGE_CODES:
         if str(value).strip().casefold() == language.casefold():
             return language
@@ -535,6 +548,11 @@ def _normalize_language(value: Any, sarvam_code: str) -> str:
         if sarvam_code.lower().startswith(code.lower()):
             return language
     return "Hindi"
+
+
+def _detect_voice_language(sarvam_code: str) -> tuple[str, str]:
+    language = VOICE_LANGUAGES.get(sarvam_code.strip().casefold())
+    return language if language is not None else ("Kannada", "kn-IN")
 
 
 def _normalize_doctor(value: Any) -> str | None:
@@ -829,12 +847,13 @@ def get_calls() -> JSONResponse:
 @app.post("/api/voice-turn")
 async def live_voice_turn(
     file: UploadFile = File(...),
-    session_id: str = Form(...),
+    session_id: str | None = Form(None),
     history: str = Form("[]"),
 ) -> JSONResponse:
-    session_id = session_id.strip()
-    if not session_id or len(session_id) > 128:
-        raise HTTPException(status_code=422, detail="A valid voice session ID is required.")
+    if session_id is not None:
+        session_id = session_id.strip()
+        if not session_id or len(session_id) > 128:
+            raise HTTPException(status_code=422, detail="A valid voice session ID is required.")
     try:
         conversation_history = json.loads(history)
     except json.JSONDecodeError as exc:
@@ -868,8 +887,85 @@ async def live_voice_turn(
             _transcribe_audio, audio, filename, content_type
         )
     except (requests.RequestException, RuntimeError) as exc:
+        if session_id is None and str(exc) == "Sarvam did not return a transcript.":
+            logger.info("Sarvam returned no transcript for a silent or unclear voice demo recording.")
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detected_language": "Kannada",
+                    "language_code": "kn-IN",
+                    "transcript": "",
+                    "intent": "Unclear",
+                    "action_taken": "No action taken. Please try speaking again.",
+                    "reply_text": "ಕ್ಷಮಿಸಿ, ನಿಮ್ಮ ಮಾತು ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಮಾತನಾಡಿ.",
+                    "audio_base64": "",
+                    "error": "The recording was silent or unclear. Please try again.",
+                },
+            )
         logger.exception("Live voice recording transcription failed.")
         raise HTTPException(status_code=502, detail="The voice recording could not be transcribed.") from exc
+
+    if session_id is None:
+        detected_language, language_code = _detect_voice_language(language_code)
+        try:
+            result = await run_in_threadpool(
+                _classify_request,
+                transcript,
+                "Browser voice caller",
+                language_code,
+            )
+            result["language"] = detected_language
+            call_entry, spoken_confirmation, guardian_update, guardian_phone = await run_in_threadpool(
+                _make_call_entry,
+                result,
+                transcript,
+                "Browser voice caller",
+                language_code,
+            )
+        except Exception as exc:
+            logger.exception("Single-turn voice request could not be classified or recorded.")
+            raise HTTPException(status_code=503, detail="Sahaaya could not safely process this request.") from exc
+
+        with STATE_LOCK:
+            CALL_LOGS.insert(0, call_entry)
+            del CALL_LOGS[MAX_CALL_LOGS:]
+        try:
+            message_sid = await run_in_threadpool(
+                _send_guardian_message, guardian_phone, guardian_update
+            )
+        except (TwilioException, RuntimeError, requests.RequestException):
+            logger.exception("Guardian notification failed for voice demo call %s.", call_entry["id"])
+            with STATE_LOCK:
+                call_entry["notification_status"] = "failed"
+        else:
+            with STATE_LOCK:
+                call_entry["notification_status"] = "sent"
+                call_entry["guardian_message_sid"] = message_sid
+
+        try:
+            audio_base64, _ = await run_in_threadpool(
+                _get_cached_sarvam_tts,
+                spoken_confirmation,
+                language_code,
+            )
+        except (requests.RequestException, RuntimeError) as exc:
+            logger.exception("Voice demo reply synthesis failed.")
+            raise HTTPException(status_code=502, detail="Sahaaya could not synthesize the voice reply.") from exc
+
+        action_taken = call_entry["detail"] or call_entry["summary"]
+        if call_entry.get("category") == "appointment":
+            action_taken = call_entry["summary"]
+        elif call_entry.get("intent") == "Urgent Triage":
+            action_taken = f"Urgent nurse follow-up flagged · {action_taken}"
+        return JSONResponse({
+            "detected_language": detected_language,
+            "language_code": language_code,
+            "transcript": transcript,
+            "intent": call_entry["intent"],
+            "action_taken": action_taken,
+            "reply_text": spoken_confirmation,
+            "audio_base64": audio_base64,
+        })
 
     try:
         turn_result = await run_in_threadpool(
@@ -924,7 +1020,9 @@ async def live_voice_turn(
 
     try:
         audio_base64, _ = await run_in_threadpool(
-            _get_cached_sarvam_tts, reply_spoken, LANGUAGE_CODES[language]
+            _get_cached_sarvam_tts,
+            reply_spoken,
+            LANGUAGE_CODES.get(language, "en-IN" if language == "English" else "hi-IN"),
         )
     except (requests.RequestException, RuntimeError) as exc:
         logger.exception("Live voice reply synthesis failed.")

@@ -161,6 +161,48 @@
           </div>
         </section>
 
+        <section class="mb-6 overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-teal-50 p-5 shadow-sm sm:p-6" aria-labelledby="voice-demo-title">
+          <div class="flex flex-col justify-between gap-5 md:flex-row md:items-center">
+            <div>
+              <div class="mb-2 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-[10px] font-bold uppercase tracking-[.14em] text-emerald-800 shadow-sm">
+                <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>Just Speak · Automatic Language Detection
+              </div>
+              <h2 id="voice-demo-title" class="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Live AI Voice Demo — Just Speak (No Language Selection)</h2>
+              <p class="mt-1.5 max-w-2xl text-sm leading-6 text-slate-600">Speak naturally in your language. Sahaaya detects it, checks the live hospital schedule, and responds aloud.</p>
+            </div>
+            <div class="flex shrink-0 flex-col items-start gap-2 md:items-center">
+              <button id="voice-demo-button" type="button" aria-pressed="false" class="inline-flex min-h-14 items-center justify-center gap-3 rounded-xl bg-emerald-700 px-6 py-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-800 focus:outline-none focus:ring-4 focus:ring-emerald-200 disabled:cursor-wait disabled:opacity-60">
+                <svg id="voice-demo-mic-icon" viewBox="0 0 24 24" fill="none" class="h-5 w-5" aria-hidden="true"><rect x="8" y="3" width="8" height="13" rx="4" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-4 0h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span id="voice-demo-button-label">Tap to Speak</span>
+              </button>
+              <span class="text-[11px] font-medium text-slate-500">Automatic Indian language detection · Sarvam AI</span>
+            </div>
+          </div>
+          <p id="voice-demo-status" class="mt-4 text-xs font-medium text-slate-500" aria-live="polite">Ready when you are. Your microphone is only active while recording.</p>
+          <ol id="voice-demo-pipeline" class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5" aria-label="Voice request progress">
+            <li data-voice-step="language" class="rounded-xl border border-slate-200 bg-white/80 p-3 transition">
+              <div class="flex items-center gap-2"><span class="voice-step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">1</span><span class="text-xs font-bold text-slate-700">Language Detected</span></div>
+              <p id="voice-demo-language" class="mt-2 text-xs text-slate-500">Waiting for speech</p>
+            </li>
+            <li data-voice-step="transcript" class="rounded-xl border border-slate-200 bg-white/80 p-3 transition">
+              <div class="flex items-center gap-2"><span class="voice-step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">2</span><span class="text-xs font-bold text-slate-700">Speech Transcribed</span></div>
+              <p id="voice-demo-transcript" class="mt-2 break-words text-xs text-slate-500">Your words will appear here</p>
+            </li>
+            <li data-voice-step="intent" class="rounded-xl border border-slate-200 bg-white/80 p-3 transition">
+              <div class="flex items-center gap-2"><span class="voice-step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">3</span><span class="text-xs font-bold text-slate-700">Intent &amp; Hospital Slot Check</span></div>
+              <p id="voice-demo-intent" class="mt-2 text-xs text-slate-500">Live schedule check pending</p>
+            </li>
+            <li data-voice-step="action" class="rounded-xl border border-slate-200 bg-white/80 p-3 transition">
+              <div class="flex items-center gap-2"><span class="voice-step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">4</span><span class="text-xs font-bold text-slate-700">Action Executed</span></div>
+              <p id="voice-demo-action" class="mt-2 text-xs text-slate-500">No action taken yet</p>
+            </li>
+            <li data-voice-step="reply" class="rounded-xl border border-slate-200 bg-white/80 p-3 transition">
+              <div class="flex items-center gap-2"><span class="voice-step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-500">5</span><span class="text-xs font-bold text-slate-700">Spoken Reply</span></div>
+              <p id="voice-demo-reply" class="mt-2 text-xs text-slate-500">Sarvam voice reply will play here</p>
+            </li>
+          </ol>
+        </section>
+
         <div class="mb-4 flex items-center justify-between">
           <div>
             <h2 class="text-sm font-bold text-slate-800">Autonomously completed calls <span id="visible-count" class="ml-1 font-medium text-slate-400">(4)</span></h2>
@@ -586,6 +628,10 @@
     let browserReminderRecorder = null;
     let browserReminderStream = null;
     let browserReminderChunks = [];
+    let voiceDemoRecorder = null;
+    let voiceDemoStream = null;
+    let voiceDemoChunks = [];
+    let voiceDemoSending = false;
     const interpreterPatients = {
       annapurna: {
         name: "Annapurna Rao", age: 70, language: "Kannada", nativeLabel: "ಕನ್ನಡ Kannada", guardian: "Son · +91 9845X XXXXX",
@@ -1843,6 +1889,187 @@
       });
       return doctor.id;
     }
+
+    const voiceDemoStepOrder = ["language", "transcript", "intent", "action", "reply"];
+    const voiceDemoStepContent = {
+      language: ["Waiting for speech", "Language detected"],
+      transcript: ["Your words will appear here", "Speech transcribed"],
+      intent: ["Live schedule check pending", "Intent and schedule checked"],
+      action: ["No action taken yet", "Action recorded"],
+      reply: ["Sarvam voice reply will play here", "Sarvam reply played"]
+    };
+
+    function setVoiceDemoStep(name, complete) {
+      const step = document.querySelector(`[data-voice-step="${name}"]`);
+      if (!step) return;
+      step.classList.toggle("border-emerald-200", complete);
+      step.classList.toggle("bg-emerald-50", complete);
+      step.classList.toggle("border-slate-200", !complete);
+      step.classList.toggle("bg-white/80", !complete);
+      const iconElement = step.querySelector(".voice-step-icon");
+      iconElement.classList.toggle("bg-emerald-600", complete);
+      iconElement.classList.toggle("text-white", complete);
+      iconElement.classList.toggle("bg-slate-100", !complete);
+      iconElement.classList.toggle("text-slate-500", !complete);
+      iconElement.textContent = complete ? "✓" : String(voiceDemoStepOrder.indexOf(name) + 1);
+      const detail = step.querySelector("p");
+      if (detail && !complete) detail.textContent = voiceDemoStepContent[name][0];
+    }
+
+    function resetVoiceDemoPipeline() {
+      voiceDemoStepOrder.forEach(name => setVoiceDemoStep(name, false));
+      document.getElementById("voice-demo-language").textContent = "Waiting for speech";
+      document.getElementById("voice-demo-transcript").textContent = "Your words will appear here";
+      document.getElementById("voice-demo-intent").textContent = "Live schedule check pending";
+      document.getElementById("voice-demo-action").textContent = "No action taken yet";
+      document.getElementById("voice-demo-reply").textContent = "Sarvam voice reply will play here";
+    }
+
+    function stopVoiceDemoStream() {
+      if (voiceDemoStream) {
+        voiceDemoStream.getTracks().forEach(track => track.stop());
+        voiceDemoStream = null;
+      }
+    }
+
+    function setVoiceDemoButton(recording, busy) {
+      const button = document.getElementById("voice-demo-button");
+      button.disabled = busy;
+      button.setAttribute("aria-pressed", String(recording));
+      document.getElementById("voice-demo-button-label").textContent = busy
+        ? "Processing Voice…"
+        : recording ? "Stop & Send" : "Tap to Speak";
+      button.classList.toggle("bg-red-600", recording);
+      button.classList.toggle("hover:bg-red-700", recording);
+      button.classList.toggle("bg-emerald-700", !recording);
+      button.classList.toggle("hover:bg-emerald-800", !recording);
+    }
+
+    async function sendVoiceDemoRecording(blob, mimeType) {
+      if (!blob.size) {
+        document.getElementById("voice-demo-status").textContent =
+          "No speech was recorded. Tap to speak and try again.";
+        setVoiceDemoButton(false, false);
+        return;
+      }
+      voiceDemoSending = true;
+      setVoiceDemoButton(false, true);
+      voiceDemoStepOrder.slice(0, 3).forEach(name => setVoiceDemoStep(name, false));
+      document.getElementById("voice-demo-status").textContent =
+        "Detecting language, transcribing speech, and checking the live doctor schedule…";
+      document.getElementById("voice-demo-intent").textContent = "Checking intent and live DOCTOR_SLOTS availability…";
+
+      try {
+        const formData = new FormData();
+        const extension = mimeType.includes("mp4") ? "mp4" : mimeType.includes("ogg") ? "ogg" : "webm";
+        formData.append("file", blob, `voice-demo.${extension}`);
+        const response = await fetch("/api/voice-turn", {
+          method: "POST",
+          headers: { Accept: "application/json" },
+          body: formData
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+          throw new Error(data.error || data.detail || `Voice request failed (HTTP ${response.status}).`);
+        }
+
+        const languageText = `${data.detected_language} · ${data.language_code}`;
+        document.getElementById("voice-demo-language").innerHTML =
+          `<span class="inline-flex rounded-full bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-800">${escapeHTML(languageText)}</span>`;
+        document.getElementById("voice-demo-transcript").textContent = data.transcript || "No clear words detected.";
+        document.getElementById("voice-demo-intent").textContent =
+          `${data.intent} · ${data.action_taken || "Live doctor schedule checked"}`;
+        voiceDemoStepOrder.slice(0, 3).forEach(name => setVoiceDemoStep(name, true));
+
+        await pollLiveCalls();
+        document.getElementById("voice-demo-action").textContent = data.action_taken || "Request recorded.";
+        setVoiceDemoStep("action", true);
+        document.getElementById("voice-demo-status").textContent = "Action recorded and dashboard refreshed. Playing the reply…";
+
+        if (typeof data.audio_base64 !== "string" || !data.audio_base64) {
+          throw new Error("Sahaaya processed the request but returned no spoken audio.");
+        }
+        const replyAudio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
+        replyAudio.onended = () => {
+          document.getElementById("voice-demo-status").textContent = "Voice request complete.";
+        };
+        replyAudio.onerror = () => {
+          document.getElementById("voice-demo-status").textContent =
+            "The action is complete, but the spoken reply could not be played in this browser.";
+        };
+        await replyAudio.play();
+        document.getElementById("voice-demo-reply").textContent = data.reply_text || "Reply is playing.";
+        setVoiceDemoStep("reply", true);
+        document.getElementById("voice-demo-status").textContent = "Spoken reply is playing.";
+      } catch (error) {
+        document.getElementById("voice-demo-status").textContent =
+          error.message || "Could not process this recording. Please try again.";
+        showToast(error.message || "Could not process the voice request.");
+      } finally {
+        voiceDemoSending = false;
+        setVoiceDemoButton(false, false);
+      }
+    }
+
+    async function toggleVoiceDemoRecording() {
+      if (voiceDemoSending) return;
+      if (voiceDemoRecorder && voiceDemoRecorder.state === "recording") {
+        document.getElementById("voice-demo-status").textContent = "Sending your recording…";
+        setVoiceDemoButton(false, true);
+        voiceDemoRecorder.stop();
+        return;
+      }
+      if (typeof MediaRecorder !== "function" || !navigator.mediaDevices?.getUserMedia) {
+        document.getElementById("voice-demo-status").textContent =
+          "Microphone recording is unavailable. Use Simulate Incoming Call as a backup.";
+        return;
+      }
+
+      resetVoiceDemoPipeline();
+      try {
+        voiceDemoStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]
+          .find(type => MediaRecorder.isTypeSupported(type));
+        voiceDemoRecorder = new MediaRecorder(
+          voiceDemoStream,
+          mimeType ? { mimeType } : undefined
+        );
+        voiceDemoChunks = [];
+        voiceDemoRecorder.addEventListener("dataavailable", event => {
+          if (event.data.size) voiceDemoChunks.push(event.data);
+        });
+        voiceDemoRecorder.addEventListener("stop", () => {
+          const recordedType = voiceDemoRecorder.mimeType || mimeType || "audio/webm";
+          const blob = new Blob(voiceDemoChunks, { type: recordedType });
+          voiceDemoRecorder = null;
+          voiceDemoChunks = [];
+          stopVoiceDemoStream();
+          void sendVoiceDemoRecording(blob, recordedType);
+        }, { once: true });
+        voiceDemoRecorder.addEventListener("error", () => {
+          voiceDemoRecorder = null;
+          voiceDemoChunks = [];
+          stopVoiceDemoStream();
+          setVoiceDemoButton(false, false);
+          document.getElementById("voice-demo-status").textContent =
+            "The microphone recording failed. Please try again.";
+        }, { once: true });
+        voiceDemoRecorder.start();
+        setVoiceDemoButton(true, false);
+        document.getElementById("voice-demo-status").textContent =
+          "Listening… speak naturally, then tap Stop & Send.";
+      } catch (error) {
+        stopVoiceDemoStream();
+        voiceDemoRecorder = null;
+        setVoiceDemoButton(false, false);
+        document.getElementById("voice-demo-status").textContent =
+          error.message || "Microphone access was denied or unavailable.";
+      }
+    }
+
+    document.getElementById("voice-demo-button").addEventListener("click", () => {
+      void toggleVoiceDemoRecording();
+    });
 
     document.getElementById("simulate-call").addEventListener("click", () => {
       const scenario = scenarioTemplates[nextScenarioIndex % scenarioTemplates.length];
