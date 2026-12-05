@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import threading
+import traceback
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -367,22 +368,17 @@ def _transcribe_audio(
     content_type: str = "audio/wav",
 ) -> tuple[str, str]:
     api_key = _required_env("SARVAM_API_KEY")
-    safe_content_type = content_type.split(";", 1)[0].strip().lower()
-    if not safe_content_type.startswith("audio/"):
-        safe_content_type = "audio/wav"
-    extension = Path(filename).suffix.lower()
-    if not re.fullmatch(r"\.[a-z0-9]{1,8}", extension):
-        extension = ".wav"
     try:
-        response = requests.post(
+        resp = requests.post(
             SARVAM_STT_URL,
             headers={"api-subscription-key": api_key},
             data={"model": "saaras:v3", "language_code": "unknown"},
-            files={"file": (f"patient-request{extension}", audio, safe_content_type)},
+            files={"file": (filename or "recording.webm", audio, content_type or "audio/webm")},
             timeout=(10, 90),
         )
-        response.raise_for_status()
-        payload = response.json()
+        print("SARVAM STT:", resp.status_code, resp.text)
+        resp.raise_for_status()
+        payload = resp.json()
     except requests.RequestException:
         logger.exception("Sarvam transcription request failed.")
         raise
@@ -844,11 +840,10 @@ def get_calls() -> JSONResponse:
     })
 
 
-@app.post("/api/voice-turn")
-async def live_voice_turn(
-    file: UploadFile = File(...),
-    session_id: str | None = Form(None),
-    history: str = Form("[]"),
+async def _process_voice_turn(
+    file: UploadFile,
+    session_id: str | None,
+    history: str,
 ) -> JSONResponse:
     if session_id is not None:
         session_id = session_id.strip()
@@ -880,30 +875,19 @@ async def live_voice_turn(
     if len(audio) > MAX_RECORDING_BYTES:
         raise HTTPException(status_code=413, detail="Voice recording exceeds the configured size limit.")
 
-    filename = Path(file.filename or "voice-recording.wav").name
-    content_type = file.content_type or "audio/wav"
+    filename = file.filename or "recording.webm"
+    content_type = file.content_type or "audio/webm"
     try:
         transcript, language_code = await run_in_threadpool(
             _transcribe_audio, audio, filename, content_type
         )
     except (requests.RequestException, RuntimeError) as exc:
-        if session_id is None and str(exc) == "Sarvam did not return a transcript.":
-            logger.info("Sarvam returned no transcript for a silent or unclear voice demo recording.")
-            return JSONResponse(
-                status_code=422,
-                content={
-                    "detected_language": "Kannada",
-                    "language_code": "kn-IN",
-                    "transcript": "",
-                    "intent": "Unclear",
-                    "action_taken": "No action taken. Please try speaking again.",
-                    "reply_text": "ಕ್ಷಮಿಸಿ, ನಿಮ್ಮ ಮಾತು ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಮಾತನಾಡಿ.",
-                    "audio_base64": "",
-                    "error": "The recording was silent or unclear. Please try again.",
-                },
-            )
-        logger.exception("Live voice recording transcription failed.")
-        raise HTTPException(status_code=502, detail="The voice recording could not be transcribed.") from exc
+        if str(exc) == "Sarvam did not return a transcript.":
+            raise HTTPException(
+                status_code=400,
+                detail="No speech detected—please speak closer to the mic and try again.",
+            ) from exc
+        raise HTTPException(status_code=502, detail=f"Speech transcription failed: {exc}") from exc
 
     if session_id is None:
         detected_language, language_code = _detect_voice_language(language_code)
@@ -923,8 +907,10 @@ async def live_voice_turn(
                 language_code,
             )
         except Exception as exc:
-            logger.exception("Single-turn voice request could not be classified or recorded.")
-            raise HTTPException(status_code=503, detail="Sahaaya could not safely process this request.") from exc
+            raise HTTPException(
+                status_code=503,
+                detail=f"Sahaaya could not safely process this request: {exc}",
+            ) from exc
 
         with STATE_LOCK:
             CALL_LOGS.insert(0, call_entry)
@@ -935,6 +921,7 @@ async def live_voice_turn(
             )
         except (TwilioException, RuntimeError, requests.RequestException):
             logger.exception("Guardian notification failed for voice demo call %s.", call_entry["id"])
+            print(traceback.format_exc())
             with STATE_LOCK:
                 call_entry["notification_status"] = "failed"
         else:
@@ -949,8 +936,10 @@ async def live_voice_turn(
                 language_code,
             )
         except (requests.RequestException, RuntimeError) as exc:
-            logger.exception("Voice demo reply synthesis failed.")
-            raise HTTPException(status_code=502, detail="Sahaaya could not synthesize the voice reply.") from exc
+            raise HTTPException(
+                status_code=502,
+                detail=f"Speech synthesis failed: {exc}",
+            ) from exc
 
         action_taken = call_entry["detail"] or call_entry["summary"]
         if call_entry.get("category") == "appointment":
@@ -975,8 +964,10 @@ async def live_voice_turn(
             language_code,
         )
     except Exception as exc:
-        logger.exception("Live voice turn could not be generated.")
-        raise HTTPException(status_code=502, detail="Sahaaya could not prepare a voice reply.") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"Sahaaya could not prepare a voice reply: {exc}",
+        ) from exc
 
     language = _normalize_language(turn_result.get("language"), language_code)
     reply_spoken = turn_result.get("reply_spoken")
@@ -998,8 +989,10 @@ async def live_voice_turn(
                 language_code,
             )
         except (RuntimeError, ValueError) as exc:
-            logger.exception("Confirmed live voice request could not be recorded.")
-            raise HTTPException(status_code=503, detail="The confirmed request could not be recorded.") from exc
+            raise HTTPException(
+                status_code=503,
+                detail=f"The confirmed request could not be recorded: {exc}",
+            ) from exc
         call_entry["session_id"] = session_id
         reply_spoken = spoken_confirmation
         with STATE_LOCK:
@@ -1011,6 +1004,7 @@ async def live_voice_turn(
             )
         except (TwilioException, RuntimeError, requests.RequestException):
             logger.exception("Guardian notification failed for live voice session %s.", session_id)
+            print(traceback.format_exc())
             with STATE_LOCK:
                 call_entry["notification_status"] = "failed"
         else:
@@ -1025,8 +1019,10 @@ async def live_voice_turn(
             LANGUAGE_CODES.get(language, "en-IN" if language == "English" else "hi-IN"),
         )
     except (requests.RequestException, RuntimeError) as exc:
-        logger.exception("Live voice reply synthesis failed.")
-        raise HTTPException(status_code=502, detail="Sahaaya could not synthesize the voice reply.") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"Speech synthesis failed: {exc}",
+        ) from exc
 
     return JSONResponse({
         "transcript": transcript,
@@ -1036,6 +1032,23 @@ async def live_voice_turn(
         "done": done,
         "call_entry": call_entry,
     })
+
+
+@app.post("/api/voice-turn")
+async def live_voice_turn(
+    file: UploadFile = File(...),
+    session_id: str | None = Form(None),
+    history: str = Form("[]"),
+) -> JSONResponse:
+    try:
+        return await _process_voice_turn(file, session_id, history)
+    except HTTPException as exc:
+        print(traceback.format_exc())
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    except Exception as exc:
+        print(traceback.format_exc())
+        detail = str(exc).strip() or "An unexpected error occurred while processing the voice recording."
+        return JSONResponse(status_code=500, content={"detail": detail})
 
 
 @app.post("/api/reminders", status_code=201)
